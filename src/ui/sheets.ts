@@ -149,7 +149,7 @@ export class Sheets {
       h('div', { class: 'rules' },
         item('The goal', 'Say exactly how many tricks you will take, then take exactly that many.'),
         item('Rounds', 'The first round is one card each. Every round adds a card, up to ten. After the deal, one more card is turned up: its suit is trump. If that card is a joker, it is burned and another one is turned up.'),
-        item('Bidding', 'The deck always lies to the right of the dealer. The player to the dealer’s left bids and leads first, and the dealer bids last. The bids may never add up to the number of tricks, so somebody always has to miss.'),
+        item('Bidding', 'The deck always lies to the left of the dealer. The player on that side bids and leads first, and the dealer bids last. The bids may never add up to the number of tricks, so somebody always has to miss.'),
         item('Playing', 'Follow the suit that was led if you can. If you can’t, play anything. The highest trump takes the trick, or else the highest card of the led suit.'),
         item('Jokers', 'The two jokers beat everything, and you may play one at any time, even when you could follow suit. If both land in one trick, the second one wins. A joker that is led counts as trump, so everyone who has trump must play it.'),
         item('Scoring', 'Hit your bid for 10 points plus 4 per trick. Miss by one and you score nothing. Every trick beyond that costs 5 points.'),

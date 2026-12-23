@@ -39,7 +39,7 @@ The house rules left these open, so they are choices. All of them live in `src/e
 | Can't follow suit | Play anything, no duty to trump |
 | Joker led without trump | Everyone may play anything |
 | Holding only a joker when trump is led | Never forced, a joker is always optional |
-| First dealer | Random, then clockwise. The player to the dealer's left bids and leads first. The deck lies to the dealer's right |
+| First dealer | Random, then clockwise. The player to the dealer's left bids and leads first. The deck lies on that side too |
 
 ## How it fits together
 

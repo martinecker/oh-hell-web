@@ -142,14 +142,14 @@ export class Layout {
   }
 
   /**
-   * The deck and the trump card lie to the right of whoever deals (`dealer` is
-   * a relative seat), so the player on the other side of them bids first.
+   * The deck and the trump card lie to the left of whoever deals (`dealer` is
+   * a relative seat), between them and the player who bids first.
    */
   private stockSpot(dealer: number): { deck: [number, number]; trump: [number, number]; scale: number } {
     const w = this.wide;
-    // The right hand seat's right is the far corner, whether two or three sit opposite.
-    const far = dealer === this.players - 1 || (dealer === 2 && this.players === 4);
-    const side = dealer === 0 || dealer === this.players - 1 ? 1 : -1;
+    // Play goes clockwise, so left of the viewer is the near left corner and left of the last seat the near right one.
+    const far = dealer > 0 && dealer < this.players - 1;
+    const side = dealer < 2 && dealer < this.players - 1 ? -1 : 1;
     if (far) {
       const x = this.players === 3 ? lerp(1.45, 2.6, w) : lerp(1.75, 2.95, w);
       const z = lerp(-2.45, this.players === 3 ? -2 : -1.75, w);
@@ -183,10 +183,10 @@ export class Layout {
     let x: number;
     let z: number;
     if (rel === 0) {
-      x = lerp(1.95, 3.1, w) * (dealer === 0 ? -1 : 1);
+      x = lerp(1.95, 3.1, w) * (dealer === this.players - 1 ? -1 : 1);
       z = lerp(2.15, 1.35, w);
     } else if (rel === 2 && this.players === 4) {
-      x = lerp(1.3, 0, w) * (dealer === 3 ? -1 : 1);
+      x = lerp(1.3, 0, w) * (dealer === 2 ? -1 : 1);
       z = lerp(-2.6, -2.1, w);
     } else {
       x = lerp(this.players === 3 ? 0.7 : 0.95, 2.6, w) * (rel === 1 ? -1 : 1);
