@@ -1,0 +1,9 @@
+{
+  "name": "Oh Hell",
+  "short_name": "Oh Hell",
+  "start_url": "./",
+  "display": "fullscreen",
+  "background_color": "#0c0506",
+  "theme_color": "#0c0506",
+  "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content" />
+    <meta name="theme-color" content="#0c0506" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Oh Hell, the trick-taking card game where you have to be exactly right." />
+    <title>Oh Hell</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <div id="safe" aria-hidden="true"></div>
+    <main id="stage"><canvas id="canvas" aria-label="Card table"></canvas></main>
+    <div id="ui"></div>
+    <div id="loading"><span>Shuffling</span></div>
+    <div id="failure">
+      <p>This browser can't draw the table. Oh Hell needs WebGPU or WebGL 2, so try an up to date Chrome, Edge, Safari or Firefox.</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

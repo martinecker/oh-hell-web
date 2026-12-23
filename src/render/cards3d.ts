@@ -1,0 +1,250 @@
+import * as THREE from 'three/webgpu';
+import { float, mix, positionLocal, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { CARD_H, CARD_RADIUS, CARD_W, drawCardBack, drawCardFace } from './cardArt';
+import { easeInOut, type Clock, type Ease } from './tween';
+
+/** World size of a card. Everything on the table is measured against this. */
+export const CARD_WIDTH = 1;
+export const CARD_HEIGHT = CARD_H / CARD_W;
+export const CARD_THICKNESS = 0.012;
+
+const COLS = 10;
+const ROWS = 6;
+const BACK_CELL = 54;
+const BLANK_CELL = 55;
+
+export interface Pose {
+  position: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: number;
+}
+
+export interface MoveOptions {
+  duration?: number;
+  delay?: number;
+  /** Height of the hop on the way, in world units. */
+  arc?: number;
+  ease?: Ease;
+}
+
+export interface CardArt {
+  geometries: THREE.BufferGeometry[];
+  blank: THREE.BufferGeometry;
+  material: THREE.Material;
+  haloGeometry: THREE.BufferGeometry;
+  haloMaterial: THREE.Material;
+}
+
+export async function createCardArt(resolution: number, anisotropy: number): Promise<CardArt> {
+  await document.fonts.load('100px Limelight', 'JQKA0123456789OER');
+  const cellW = Math.round(408 * resolution);
+  const cellH = Math.round(571 * resolution);
+  const color = atlas(cellW, cellH, false);
+  color.colorSpace = THREE.SRGBColorSpace;
+  const foil = atlas(cellW >> 1, cellH >> 1, true);
+  for (const t of [color, foil]) t.anisotropy = anisotropy;
+
+  const material = new THREE.MeshStandardNodeMaterial();
+  const dim = uniform(1).onObjectUpdate(({ object }) => cardOf(object).dim);
+  const lift = uniform(0).onObjectUpdate(({ object }) => cardOf(object).lit);
+  const ink = texture(color, uv()).rgb;
+  const gold = texture(foil, uv()).r;
+  material.colorNode = vec4(ink.mul(dim), 1);
+  material.metalnessNode = gold.mul(0.6);
+  material.roughnessNode = mix(float(0.82), float(0.34), gold);
+  material.emissiveNode = ink.mul(lift).mul(dim);
+
+  const haloMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const glow = uniform(0).onObjectUpdate(({ object }) => cardOf(object).glow);
+  const glowColor = uniform(new THREE.Color()).onObjectUpdate(({ object }) => cardOf(object).glowColor);
+  const p = positionLocal.xy.abs().sub(vec2(CARD_WIDTH / 2 - 0.06, CARD_HEIGHT / 2 - 0.06));
+  const distance = p.max(0).length().sub(0.06);
+  haloMaterial.colorNode = vec4(glowColor.rgb, smoothstep(0.26, 0, distance).pow(2.2).mul(glow));
+
+  return {
+    geometries: Array.from({ length: 54 }, (_, i) => cardGeometry(i)),
+    blank: cardGeometry(BLANK_CELL),
+    material,
+    haloGeometry: new THREE.PlaneGeometry(CARD_WIDTH + 0.6, CARD_HEIGHT + 0.6),
+    haloMaterial,
+  };
+}
+
+function atlas(cellW: number, cellH: number, foil: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = cellW * COLS;
+  canvas.height = cellH * ROWS;
+  const ctx = canvas.getContext('2d')!;
+  for (let i = 0; i < COLS * ROWS; i++) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect((i % COLS) * cellW, Math.floor(i / COLS) * cellH, cellW, cellH);
+    ctx.clip();
+    ctx.translate((i % COLS) * cellW, Math.floor(i / COLS) * cellH);
+    ctx.scale(cellW / CARD_W, cellH / CARD_H);
+    if (i < 54) drawCardFace(ctx, i, foil);
+    else if (i === BACK_CELL) drawCardBack(ctx, foil);
+    else {
+      ctx.fillStyle = foil ? '#000' : '#efe4cd';
+      ctx.fillRect(0, 0, CARD_W, CARD_H);
+    }
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+/** A thin rounded slab whose front, back and edge all read from the one atlas. */
+function cardGeometry(cell: number): THREE.BufferGeometry {
+  const r = (CARD_RADIUS / CARD_W) * CARD_WIDTH;
+  const outline: [number, number][] = [];
+  const steps = 7;
+  const corners = [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]] as const;
+  for (const [sx, sy, q] of corners) {
+    for (let i = 0; i <= steps; i++) {
+      const a = ((q + i / steps) * Math.PI) / 2;
+      outline.push([sx * (CARD_WIDTH / 2 - r) + Math.cos(a) * r, sy * (CARD_HEIGHT / 2 - r) + Math.sin(a) * r]);
+    }
+  }
+
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const toUv = (c: number, x: number, y: number): [number, number] => [
+    ((c % COLS) + x / CARD_WIDTH + 0.5) / COLS,
+    1 - (Math.floor(c / COLS) + 0.5 - y / CARD_HEIGHT) / ROWS,
+  ];
+  const push = (x: number, y: number, z: number, nx: number, ny: number, nz: number, c: number, ux: number, uy: number) => {
+    position.push(x, y, z);
+    normal.push(nx, ny, nz);
+    uvs.push(...toUv(c, ux, uy));
+    return position.length / 3 - 1;
+  };
+
+  const n = outline.length;
+  const z = CARD_THICKNESS / 2;
+  for (const side of [1, -1]) {
+    const c = side > 0 ? cell : BACK_CELL;
+    const centre = push(0, 0, side * z, 0, 0, side, c, 0, 0);
+    outline.forEach(([x, y]) => push(x, y, side * z, 0, 0, side, c, side * x, y));
+    for (let i = 0; i < n; i++) {
+      const a = centre + 1 + i;
+      const b = centre + 1 + ((i + 1) % n);
+      indices.push(centre, side > 0 ? a : b, side > 0 ? b : a);
+    }
+  }
+  outline.forEach(([x, y], i) => {
+    const [x2, y2] = outline[(i + 1) % n]!;
+    const len = Math.hypot(x2 - x, y2 - y) || 1;
+    const nx = (y2 - y) / len;
+    const ny = -(x2 - x) / len;
+    const a = push(x, y, z, nx, ny, 0, BLANK_CELL, 0, 0);
+    push(x, y, -z, nx, ny, 0, BLANK_CELL, 0, 0);
+    push(x2, y2, z, nx, ny, 0, BLANK_CELL, 0, 0);
+    push(x2, y2, -z, nx, ny, 0, BLANK_CELL, 0, 0);
+    indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+  });
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(indices);
+  return g;
+}
+
+const cardOf = (o: THREE.Object3D | null | undefined): Card3D => o!.userData.card as Card3D;
+
+/**
+ * One physical card. `face` stays null while nobody on this device may see
+ * it, in which case its front really is blank rather than merely turned away.
+ */
+export class Card3D {
+  readonly mesh: THREE.Mesh;
+  readonly halo: THREE.Mesh;
+  face: number | null = null;
+
+  // Read by the shaders every frame.
+  dim = 1;
+  lit = 0;
+  glow = 0;
+  readonly glowColor = new THREE.Color('#ffb84a');
+
+  // Eased towards every frame.
+  dimTarget = 1;
+  litTarget = 0;
+  glowTarget = 0;
+
+  readonly pose: Pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: 1 };
+  /** Added on top of the pose, for hovering. Eased towards `nudgeTarget`. */
+  readonly nudge = new THREE.Vector3();
+  readonly nudgeTarget = new THREE.Vector3();
+  zoom = 1;
+  zoomTarget = 1;
+
+  private motion: { cancel(): void } | null = null;
+
+  constructor(private art: CardArt, private clock: Clock) {
+    this.mesh = new THREE.Mesh(art.blank, art.material);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.halo = new THREE.Mesh(art.haloGeometry, art.haloMaterial);
+    this.halo.position.z = -CARD_THICKNESS;
+    this.halo.visible = false;
+    this.halo.renderOrder = 1;
+    this.mesh.add(this.halo);
+    this.mesh.userData.card = this;
+    this.halo.userData.card = this;
+  }
+
+  setFace(face: number | null): void {
+    this.face = face;
+    this.mesh.geometry = face === null ? this.art.blank : this.art.geometries[face]!;
+  }
+
+  snap(to: Pose): void {
+    this.motion?.cancel();
+    this.motion = null;
+    this.pose.position.copy(to.position);
+    this.pose.quaternion.copy(to.quaternion);
+    this.pose.scale = to.scale;
+  }
+
+  moveTo(to: Pose, { duration = 0.5, delay = 0, arc = 0, ease = easeInOut }: MoveOptions = {}): Promise<void> {
+    this.motion?.cancel();
+    const p0 = this.pose.position.clone();
+    const q0 = this.pose.quaternion.clone();
+    const s0 = this.pose.scale;
+    const p1 = to.position.clone();
+    const q1 = to.quaternion.clone();
+    const motion = this.clock.animate(
+      duration,
+      (t) => {
+        const k = ease(t);
+        this.pose.position.lerpVectors(p0, p1, k);
+        this.pose.position.y += arc * 4 * t * (1 - t);
+        this.pose.quaternion.slerpQuaternions(q0, q1, Math.min(1, Math.max(0, k)));
+        this.pose.scale = s0 + (to.scale - s0) * k;
+      },
+      delay,
+    );
+    this.motion = motion;
+    return motion;
+  }
+
+  update(dt: number): void {
+    const k = 1 - Math.exp(-dt * 14);
+    this.dim += (this.dimTarget - this.dim) * k;
+    this.lit += (this.litTarget - this.lit) * k;
+    this.glow += (this.glowTarget - this.glow) * k;
+    this.nudge.lerp(this.nudgeTarget, k);
+    this.zoom += (this.zoomTarget - this.zoom) * k;
+    this.halo.visible = this.glow > 0.01;
+    this.mesh.position.copy(this.pose.position).add(this.nudge);
+    this.mesh.quaternion.copy(this.pose.quaternion);
+    this.mesh.scale.setScalar(this.pose.scale * this.zoom);
+  }
+}
