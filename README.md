@@ -34,12 +34,12 @@ The house rules left these open, so they are choices. All of them live in `src/e
 | Question | Choice |
 | --- | --- |
 | How is trump chosen? | The next card after the deal is turned up |
-| A joker is turned up | No trump this round (option: turn another card) |
+| A joker is turned up | It is burned and another card is turned up (option: no trump this round) |
 | After the 10 card round | The game ends (option: go back down to 1) |
 | Can't follow suit | Play anything, no duty to trump |
 | Joker led without trump | Everyone may play anything |
 | Holding only a joker when trump is led | Never forced, a joker is always optional |
-| First dealer | Random, then clockwise. The player after the dealer bids and leads first |
+| First dealer | Random, then clockwise. The player to the dealer's left bids and leads first. The deck lies to the dealer's right |
 
 ## How it fits together
 

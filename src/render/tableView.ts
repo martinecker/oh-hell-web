@@ -11,6 +11,8 @@ import { easeOut } from './tween';
 
 const TRUMP_GLOW = '#ffb64a';
 const JOKER_GLOW = '#ff3a12';
+/** The scale of a burned card: too small to see, but not zero, which normals can't handle. */
+const ASHES = 0.001;
 
 export interface TableSounds {
   deal(): void;
@@ -30,9 +32,11 @@ export class TableView {
   private cards: Card3D[];
   private sparks = new Sparks();
   private button: THREE.Mesh;
+  private buttonMotion: { cancel(): void } | null = null;
 
   private stock: Card3D[] = [];
   private trump: Card3D | null = null;
+  private burned: Card3D[] = [];
   private hands: Card3D[][] = [];
   private trick: { seat: number; card: Card3D }[] = [];
   private piles: Card3D[][][] = [];
@@ -79,6 +83,7 @@ export class TableView {
     this.revealed = false;
     this.stock = [...this.cards];
     this.trump = null;
+    this.burned = [];
     this.trick = [];
     this.hands = Array.from({ length: players }, () => []);
     this.piles = Array.from({ length: players }, () => []);
@@ -105,6 +110,7 @@ export class TableView {
     this.reset(view.players, view.seat);
     this.revealed = revealed;
     this.dealer = view.dealer;
+    this.layout.bidding = view.phase === 'bidding';
     const take = (face: Card | null) => {
       const c = this.stock.pop()!;
       c.setFace(face);
@@ -119,6 +125,8 @@ export class TableView {
       this.piles[winner]!.push(t.map(() => take(null)));
     });
     this.trick = view.trick.map((p) => ({ seat: p.seat, card: take(p.card) }));
+    this.burned = view.burned.map((c) => take(c));
+    for (const c of this.burned) c.pose.scale = ASHES;
     this.trump = take(view.turnUp);
     this.settle({ duration: 0.6 });
     this.placeButton(0.4);
@@ -132,7 +140,12 @@ export class TableView {
     this.viewer = view.seat;
     this.revealed = revealed;
     this.dealer = view.dealer;
-    this.placeButton(0.7);
+    this.layout.bidding = true;
+    // The deck travels round the table with the deal.
+    this.liftButton();
+    await Promise.all(
+      this.stock.map((c, i) => c.moveTo(this.layout.stockPose(this.rel(this.dealer), i, this.jitter.get(c)!), { duration: 0.6, delay: i * 0.003 })),
+    );
     this.hands = Array.from({ length: this.players }, () => []);
     this.piles = Array.from({ length: this.players }, () => []);
 
@@ -156,11 +169,36 @@ export class TableView {
     }
     await last;
 
+    for (const face of view.burned) await this.burn(face);
     this.trump = this.stock.pop()!;
     this.trump.setFace(view.turnUp);
     this.sounds.place();
-    await this.trump.moveTo(this.layout.trumpPose(), { duration: 0.6, arc: 1 });
+    await this.trump.moveTo(this.layout.trumpPose(this.rel(this.dealer)), { duration: 0.6, arc: 1 });
+    this.placeButton(0.35);
     this.sparks.burst(this.trump.pose.position, isJoker(view.turnUp) ? JOKER_GLOW : TRUMP_GLOW, 22, { speed: 1.7, up: 1.5 });
+  }
+
+  /** Turns up a joker and sends it up in flames. */
+  private async burn(face: Card): Promise<void> {
+    const { clock } = this.stage;
+    const card = this.stock.pop()!;
+    this.burned.push(card);
+    card.setFace(face);
+    this.sounds.place();
+    const pose = this.layout.trumpPose(this.rel(this.dealer));
+    await card.moveTo(pose, { duration: 0.6, arc: 1 });
+    await clock.wait(0.55);
+    this.sounds.joker();
+    this.flash = 0.8;
+    card.glowColor.set(JOKER_GLOW);
+    card.glowTarget = 1.6;
+    for (let i = 0; i < 4; i++) {
+      void clock.wait(i * 0.16).then(() => this.sparks.burst(pose.position, i % 2 ? '#ff8a20' : '#ff4a10', 40, { speed: 1.5, up: 5, size: 0.2, life: 1.3 }));
+    }
+    await clock.wait(0.25);
+    card.dimTarget = 0.05;
+    await card.moveTo({ ...pose, scale: ASHES }, { duration: 0.75 });
+    card.glowTarget = 0;
   }
 
   /** Sweeps every card back into the stock. */
@@ -168,6 +206,9 @@ export class TableView {
     const out = this.cards.filter((c) => !this.stock.includes(c));
     this.stopChoosing();
     this.trump = null;
+    // Burned jokers rise from the ashes inside the deck.
+    for (const c of this.burned) c.snap(this.layout.stockPose(this.rel(this.dealer), 0, 0));
+    this.burned = [];
     this.trick = [];
     this.hands = this.hands.map(() => []);
     this.piles = this.piles.map(() => []);
@@ -179,12 +220,17 @@ export class TableView {
     }
     this.sounds.sweep();
     await Promise.all(
-      this.stock.map((c, i) => c.moveTo(this.layout.stockPose(i, this.jitter.get(c)!), { duration: 0.5, delay: Math.random() * 0.2, arc: 0.4 })),
+      this.stock.map((c, i) => c.moveTo(this.layout.stockPose(this.rel(this.dealer), i, this.jitter.get(c)!), { duration: 0.5, delay: Math.random() * 0.2, arc: 0.4 })),
     );
     for (const c of this.cards) c.setFace(null);
   }
 
   async play(seat: number, face: Card, trump: number | null): Promise<void> {
+    if (this.layout.bidding) {
+      this.layout.bidding = false;
+      this.settleDeck({ duration: 0.4 });
+      this.placeButton(0.4);
+    }
     const hand = this.hands[seat]!;
     const mine = seat === this.viewer && this.revealed;
     const at = mine ? hand.findIndex((c) => c.face === face) : Math.floor(Math.random() * hand.length);
@@ -234,7 +280,7 @@ export class TableView {
     for (const c of cards) this.calm(c);
     this.sounds.sweep();
     await Promise.all(
-      cards.map((c, i) => c.moveTo(this.layout.pilePose(this.rel(seat), pile.length - 1, i), { duration: 0.5, delay: i * 0.03, arc: 0.5 })),
+      cards.map((c, i) => c.moveTo(this.layout.pilePose(this.rel(seat), this.rel(this.dealer), pile.length - 1, i), { duration: 0.5, delay: i * 0.03, arc: 0.5 })),
     );
     for (const c of cards) c.setFace(null);
   }
@@ -458,24 +504,43 @@ export class TableView {
       else moves.push(c.moveTo(pose, options));
     };
     const moves: Promise<unknown>[] = [];
-    this.stock.forEach((c, i) => go(c, this.layout.stockPose(i, this.jitter.get(c)!)));
-    if (this.trump) go(this.trump, this.layout.trumpPose());
+    moves.push(this.settleDeck(options));
     this.trick.forEach((t, i) => go(t.card, this.layout.trickPose(this.rel(t.seat), i, this.jitter.get(t.card)!)));
     this.piles.forEach((pile, seat) =>
-      pile.forEach((cards, k) => cards.forEach((c, i) => go(c, this.layout.pilePose(this.rel(seat), k, i)))),
+      pile.forEach((cards, k) => cards.forEach((c, i) => go(c, this.layout.pilePose(this.rel(seat), this.rel(this.dealer), k, i)))),
     );
     this.hands.forEach((_, seat) => moves.push(this.settleHand(seat, options)));
     return Promise.all(moves);
   }
 
+  private settleDeck(options: MoveOptions): Promise<unknown> {
+    const dealer = this.rel(this.dealer);
+    const moves: Promise<unknown>[] = [];
+    const go = (c: Card3D, pose: Pose) => {
+      if (options.duration === 0) c.snap(pose);
+      else moves.push(c.moveTo(pose, options));
+    };
+    this.stock.forEach((c, i) => go(c, this.layout.stockPose(dealer, i, this.jitter.get(c)!)));
+    if (this.trump) go(this.trump, this.layout.trumpPose(dealer));
+    return Promise.all(moves);
+  }
+
+  /** Lays the dealer button on top of the deck. */
   private placeButton(duration: number): void {
-    const rel = this.rel(this.dealer);
-    const to = this.layout.buttonSpot(rel);
+    const { position } = this.layout.stockPose(this.rel(this.dealer), this.stock.length, 0);
+    this.moveButton(position.setY(position.y + 0.035), duration);
+  }
+
+  /** Holds the button above the deck while cards are dealt from it. */
+  private liftButton(): void {
+    const { position } = this.layout.stockPose(this.rel(this.dealer), 0, 0);
+    this.moveButton(position.setY(1.5), 0.7);
+  }
+
+  private moveButton(to: THREE.Vector3, duration: number): void {
+    this.buttonMotion?.cancel();
     const from = this.button.position.clone();
-    void this.stage.clock.animate(duration, (t) => {
-      this.button.position.lerpVectors(from, to, easeOut(t));
-      this.button.position.y += Math.sin(t * Math.PI) * 0.5;
-    });
+    this.buttonMotion = this.stage.clock.animate(duration, (t) => this.button.position.lerpVectors(from, to, easeOut(t)));
   }
 
   private tick(dt: number): void {

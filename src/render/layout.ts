@@ -33,6 +33,8 @@ const lerp = THREE.MathUtils.lerp;
 export class Layout {
   rx = 5;
   rz = 4;
+  /** The bid panel covers part of the table, and the deck has to stay clear of it. */
+  bidding = false;
   /** 0 = tall phone, 1 = wide screen. */
   private wide = 1;
   private players = 4;
@@ -139,48 +141,60 @@ export class Layout {
     return lerp(1.3, 0.15, this.wide);
   }
 
-  private get stockAt(): [number, number] {
-    if (this.players === 3) return [-0.58, -this.rz * lerp(0.68, 0.7, this.wide)];
-    return [lerp(-1.75, -2.95, this.wide), lerp(-2.45, -1.75, this.wide)];
-  }
-
-  stockPose(i: number, jitter: number): Pose {
-    const [x, z] = this.stockAt;
-    return flat(x + jitter * 0.012, (i + 0.5) * CARD_THICKNESS, z, jitter * 0.03, false);
-  }
-
-  trumpPose(): Pose {
-    const [x, z] = this.stockAt;
-    return flat(x + 1.14, CARD_THICKNESS, z, -0.03, true);
-  }
-
-  /** Won tricks lie face down by their owner, alternating crosswise. */
-  pilePose(rel: number, trick: number, i: number): Pose {
+  /**
+   * The deck and the trump card lie to the right of whoever deals (`dealer` is
+   * a relative seat), so the player on the other side of them bids first.
+   */
+  private stockSpot(dealer: number): { deck: [number, number]; trump: [number, number]; scale: number } {
     const w = this.wide;
-    const four: [number, number][] = [
-      [lerp(1.95, 3.1, w), lerp(1.75, 1.35, w)],
-      [lerp(-2.0, -3.55, w), lerp(1.35, 1.45, w)],
-      [lerp(1.3, 2.0, w), -this.rz * lerp(0.7, 0.62, w)],
-      [lerp(2.0, 3.7, w), lerp(-1.75, -1.6, w)],
-    ];
-    const three: [number, number][] = [
-      four[0]!,
-      [lerp(-1.95, -3.4, w), lerp(0.75, 0.7, w)],
-      [lerp(1.95, 3.4, w), lerp(0.55, 0.3, w)],
-    ];
-    const [x, z] = (this.players === 3 ? three : four)[rel]!;
-    const pose = flat(x + trick * 0.05, (trick * this.players + i + 0.5) * CARD_THICKNESS * 0.62, z + trick * 0.03, trick % 2 ? 1.45 : -0.1, false);
-    pose.scale = 0.62;
+    // The right hand seat's right is the far corner, whether two or three sit opposite.
+    const far = dealer === this.players - 1 || (dealer === 2 && this.players === 4);
+    const side = dealer === 0 || dealer === this.players - 1 ? 1 : -1;
+    if (far) {
+      const x = this.players === 3 ? lerp(1.45, 2.6, w) : lerp(1.75, 2.95, w);
+      const z = lerp(-2.45, this.players === 3 ? -2 : -1.75, w);
+      return { deck: [side * x, z], trump: [side * (x - 1.14), z], scale: 1 };
+    }
+    // The near corners share their space with the trick and the bid panel. On a tall screen both
+    // cards lie above the panel until the trick needs that room, on a wide one the trump card lies outside.
+    if (w < 0.5 && this.bidding) return { deck: [side * 2.2, 0.95], trump: [side * 1.36, 0.95], scale: 0.7 };
+    if (w < 0.5) return { deck: [side * 2.2, 2.12], trump: [side * 2.2, 1.06], scale: 0.7 };
+    if (this.stage.height < 480) return { deck: [side * 3.8, 1.2], trump: [side * 4.6, 1.2], scale: 0.72 };
+    return { deck: [side * 2.65, 1.2], trump: [side * 3.67, 1.2], scale: 0.9 };
+  }
+
+  stockPose(dealer: number, i: number, jitter: number): Pose {
+    const { deck: [x, z], scale } = this.stockSpot(dealer);
+    const pose = flat(x + jitter * 0.012, (i + 0.5) * CARD_THICKNESS * scale, z, jitter * 0.03, false);
+    pose.scale = scale;
     return pose;
   }
 
-  /** Where the dealer button lies for a seat, clear of its won tricks. */
-  buttonSpot(rel: number): THREE.Vector3 {
-    const pile = this.pilePose(rel, 0, 0).position;
-    if (rel === 0) return new THREE.Vector3(-pile.x * lerp(0.58, 0.92, this.wide), 0.05, pile.z);
-    if (rel === 2 && this.players === 4) return new THREE.Vector3(pile.x * 0.6, 0.05, pile.z);
-    const seat = this.seat(rel);
-    return new THREE.Vector3(seat.x * 0.56, 0.05, seat.z - 0.85);
+  trumpPose(dealer: number): Pose {
+    const { trump: [x, z], scale } = this.stockSpot(dealer);
+    const pose = flat(x, CARD_THICKNESS, z, -0.03, true);
+    pose.scale = scale;
+    return pose;
+  }
+
+  /** Won tricks lie face down in front of their owner, alternating crosswise, clear of the deck. */
+  pilePose(rel: number, dealer: number, trick: number, i: number): Pose {
+    const w = this.wide;
+    let x: number;
+    let z: number;
+    if (rel === 0) {
+      x = lerp(1.95, 3.1, w) * (dealer === 0 ? -1 : 1);
+      z = lerp(2.15, 1.35, w);
+    } else if (rel === 2 && this.players === 4) {
+      x = lerp(1.3, 0, w) * (dealer === 3 ? -1 : 1);
+      z = lerp(-2.6, -2.1, w);
+    } else {
+      x = lerp(this.players === 3 ? 0.7 : 0.95, 2.6, w) * (rel === 1 ? -1 : 1);
+      z = lerp(-1, -0.3, w);
+    }
+    const pose = flat(x + trick * 0.05, (trick * this.players + i + 0.5) * CARD_THICKNESS * 0.62, z + trick * 0.03, trick % 2 ? 1.45 : -0.1, false);
+    pose.scale = 0.62;
+    return pose;
   }
 
   /** A point in CSS pixels where the name plate of an opponent belongs. */

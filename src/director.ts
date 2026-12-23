@@ -87,18 +87,20 @@ export class Director {
       case 'roundStarted': {
         this.revealed = !this.shared;
         const underWay = view.phase !== 'bidding' || view.bids.some((b) => b !== null);
-        this.hud.update(view);
+        const restored = !before && underWay;
+        this.hud.update(view, restored);
         this.reposition();
-        if (!before && underWay) {
+        if (restored) {
           this.table.restore(view, this.revealed);
           await clock.wait(0.7);
           return;
         }
-        this.hud.flash(`Round ${view.round + 1}`, view.cards === 1 ? '1 card each' : `${view.cards} cards each`);
+        this.hud.flash(`Round ${view.round + 1}`, `${view.cards === 1 ? '1 card' : `${view.cards} cards`} each, ${this.isMe(view.dealer) ? 'you deal' : `${this.name(view.dealer)} deals`}`);
         await this.table.deal(view, this.revealed);
+        this.hud.update(view);
         this.hud.flash(
           event.trump === null ? 'No trump' : `${SUIT_NAMES[event.trump]} are trump`,
-          isJoker(event.turnUp) ? 'A joker was turned up' : '',
+          isJoker(event.turnUp) ? 'A joker was turned up' : event.burned.length > 1 ? 'Both jokers were burned' : event.burned.length ? 'A joker was burned' : '',
         );
         await clock.wait(0.5);
         return;

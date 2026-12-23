@@ -208,6 +208,7 @@ function knownVoids(view: PlayerView): boolean[][] {
 export function sampleHands(view: PlayerView, rng: Rng): Card[][] {
   const seen = new Uint8Array(DECK_SIZE);
   seen[view.turnUp] = 1;
+  for (const c of view.burned) seen[c] = 1;
   for (const c of view.hand) seen[c] = 1;
   for (const t of view.history) for (const p of t) seen[p.card] = 1;
   for (const p of view.trick) seen[p.card] = 1;

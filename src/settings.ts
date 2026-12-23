@@ -13,7 +13,8 @@ export interface Settings {
   humans: boolean[];
   difficulty: Difficulty;
   roundPattern: Rules['roundPattern'];
-  jokerTurnUp: Rules['jokerTurnUp'];
+  /** Was `jokerTurnUp`, renamed so that the old default is not carried over from storage. */
+  turnedJoker: Rules['jokerTurnUp'];
 }
 
 export const SPEEDS: Record<Settings['speed'], number> = { relaxed: 0.75, normal: 1.05, fast: 1.8 };
@@ -28,7 +29,7 @@ const DEFAULTS: Settings = {
   humans: [true, false, false, false],
   difficulty: 'normal',
   roundPattern: 'up',
-  jokerTurnUp: 'noTrump',
+  turnedJoker: 'burn',
 };
 
 const KEY = 'oh-hell.settings';

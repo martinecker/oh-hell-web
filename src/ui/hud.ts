@@ -45,6 +45,7 @@ export class Hud {
       const root = h('div', { class: `plate seat-${i}` },
         h('div', { class: 'avatar', 'aria-hidden': 'true' }, h('span', {}, s.name.trim().charAt(0).toUpperCase() || '?')),
         h('div', { class: 'plate-text' }, h('span', { class: 'plate-name' }, s.name), score),
+        h('span', { class: 'dealer-tag' }, 'Dealer'),
         tally,
         bubble,
       );
@@ -81,13 +82,14 @@ export class Hud {
     this.root.style.setProperty('--lift', `${Math.round(lift)}px`);
   }
 
-  update(view: PlayerView): void {
+  /** `trumpKnown` is false while the cards are being dealt, before one is turned up. */
+  update(view: PlayerView, trumpKnown = true): void {
     this.round.replaceChildren(
       h('b', {}, `Round ${view.round + 1}`),
       h('span', {}, ` of ${view.totalRounds}`),
     );
-    this.trump.replaceChildren(h('span', { class: 'trump-label' }, 'Trump'), suitTag(view.trump));
-    this.trump.title = isJoker(view.turnUp) ? 'A joker was turned up, so there is no trump this round' : '';
+    this.trump.replaceChildren(h('span', { class: 'trump-label' }, 'Trump'), trumpKnown ? suitTag(view.trump) : h('span', {}, '–'));
+    this.trump.title = trumpKnown && isJoker(view.turnUp) ? 'A joker was turned up, so there is no trump this round' : '';
     const made = view.bids.filter((b) => b !== null);
     const sum = made.reduce<number>((a, b) => a + b!, 0);
     const tricks = view.cards === 1 ? '1 trick' : `${view.cards} tricks`;
@@ -103,6 +105,7 @@ export class Hud {
       );
       p.tally.setAttribute('aria-label', bid === null ? 'No bid yet' : `${won} of ${bid} tricks`);
       p.root.classList.toggle('made', bid !== null && won === bid && view.phase !== 'bidding');
+      p.root.classList.toggle('dealer', view.dealer === seat);
       p.root.classList.toggle('over', bid !== null && won > bid);
       p.root.classList.toggle('turn', view.turn === seat && (view.phase === 'bidding' || view.phase === 'playing'));
     });
@@ -147,7 +150,7 @@ export class Hud {
       this.bidPanel.replaceChildren(
         h('h2', {}, 'Your bid'),
         h('p', {}, view.forbiddenBid !== null
-          ? `You bid last, so ${view.forbiddenBid} is off the table: bids can't add up to ${view.cards}.`
+          ? `You bid last. Not ${view.forbiddenBid}: bids can't total ${view.cards}.`
           : first ? `${view.cards === 1 ? '1 trick is' : `${view.cards} tricks are`} up for grabs. You bid first.`
           : `The others have bid ${sum} of ${view.cards} so far.`),
         h('div', { class: 'bid-grid' },

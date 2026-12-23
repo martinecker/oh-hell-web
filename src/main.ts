@@ -110,7 +110,7 @@ async function boot(): Promise<void> {
         kind: settings.humans[i] ? 'human' : 'ai',
         difficulty: settings.difficulty,
       })),
-      { ...DEFAULT_RULES, roundPattern: settings.roundPattern, jokerTurnUp: settings.jokerTurnUp },
+      { ...DEFAULT_RULES, roundPattern: settings.roundPattern, jokerTurnUp: settings.turnedJoker },
       query.has('seed') ? Number(query.get('seed')) : undefined,
     );
   };

@@ -36,7 +36,7 @@ export class LocalHost implements GameHost {
     const { state } = saved;
     return new LocalHost(saved.seats, {
       state,
-      events: [{ type: 'roundStarted', cards: state.cards, dealer: state.dealer, turnUp: state.turnUp, trump: state.trump }],
+      events: [{ type: 'roundStarted', cards: state.cards, dealer: state.dealer, burned: state.burned, turnUp: state.turnUp, trump: state.trump }],
     });
   }
 
@@ -94,7 +94,9 @@ export class LocalHost implements GameHost {
 export function loadSavedGame(): SavedGame | null {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as SavedGame | null;
-    return saved?.version === 1 ? saved : null;
+    if (saved?.version !== 1) return null;
+    saved.state.burned ??= []; // games saved before jokers could be burned
+    return saved;
   } catch {
     return null;
   }

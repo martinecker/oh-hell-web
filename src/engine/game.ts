@@ -24,6 +24,8 @@ export interface GameState {
   turn: number;
   hands: Card[][];
   turnUp: Card;
+  /** Jokers turned up before `turnUp` and burned. Everybody saw them, nobody holds them. */
+  burned: Card[];
   trump: Suit | null;
   bids: (number | null)[];
   tricksWon: number[];
@@ -41,7 +43,7 @@ export type Action =
 
 /** Public facts only: hidden cards never appear in an event. */
 export type GameEvent =
-  | { type: 'roundStarted'; cards: number; dealer: number; turnUp: Card; trump: Suit | null }
+  | { type: 'roundStarted'; cards: number; dealer: number; burned: Card[]; turnUp: Card; trump: Suit | null }
   | { type: 'bid'; seat: number; bid: number }
   | { type: 'played'; seat: number; card: Card }
   | { type: 'trickWon'; seat: number; trick: Play[]; winning: number }
@@ -81,6 +83,7 @@ export function createGame(rules: Rules, players: number, seed: number): Step {
     turn: 0,
     hands: [],
     turnUp: 0,
+    burned: [],
     trump: null,
     bids: [],
     tricksWon: [],
@@ -100,7 +103,8 @@ function deal(state: GameState): Step {
   const dealt = Array.from({ length: players }, (_, seat) => deck.slice(seat * cards, (seat + 1) * cards));
 
   let at = players * cards;
-  if (rules.jokerTurnUp === 'redraw') while (isJoker(deck[at]!)) at++;
+  const burned: Card[] = [];
+  if (rules.jokerTurnUp === 'burn') while (isJoker(deck[at]!)) burned.push(deck[at++]!);
   const turnUp = deck[at]!;
   const trump = isJoker(turnUp) ? null : suitOf(turnUp);
 
@@ -113,13 +117,14 @@ function deal(state: GameState): Step {
       turn: (dealer + 1) % players,
       hands: dealt.map((h) => sortHand(h, trump)),
       turnUp,
+      burned,
       trump,
       bids: Array(players).fill(null),
       tricksWon: Array(players).fill(0),
       trick: [],
       history: [],
     },
-    events: [{ type: 'roundStarted', cards, dealer, turnUp, trump }],
+    events: [{ type: 'roundStarted', cards, dealer, burned, turnUp, trump }],
   };
 }
 

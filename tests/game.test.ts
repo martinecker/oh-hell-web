@@ -42,11 +42,17 @@ describe('a full game', () => {
 });
 
 describe('dealing', () => {
-  it('gives a joker turn-up no trump, or redraws when set to', () => {
+  it('burns a turned up joker and draws again, or plays without trump when set to', () => {
     let seen = 0;
     for (let seed = 0; seed < 400; seed++) {
-      const a = createGame(DEFAULT_RULES, 4, seed).state;
-      const b = createGame({ ...DEFAULT_RULES, jokerTurnUp: 'redraw' }, 4, seed).state;
+      const a = createGame({ ...DEFAULT_RULES, jokerTurnUp: 'noTrump' }, 4, seed).state;
+      const b = createGame(DEFAULT_RULES, 4, seed).state;
+      expect(b.burned.every(isJoker)).toBe(true);
+      expect(b.burned.length > 0).toBe(isJoker(a.turnUp));
+      for (const c of b.burned) {
+        expect(b.hands.flat()).not.toContain(c);
+        expect(sampleHands(viewFor(b, 0), new Rng(seed)).flat()).not.toContain(c);
+      }
       expect(isJoker(a.turnUp)).toBe(a.trump === null);
       expect(b.trump).not.toBeNull();
       if (isJoker(a.turnUp)) seen++;

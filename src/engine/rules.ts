@@ -17,8 +17,8 @@ export interface Rules {
 
   /** 'up': 1..max. 'upDown': 1..max..1. */
   roundPattern: 'up' | 'upDown';
-  /** What happens when the card turned up for trump is a joker. */
-  jokerTurnUp: 'noTrump' | 'redraw';
+  /** A joker turned up for trump is burned and another card drawn, or leaves the round without trump. */
+  jokerTurnUp: 'burn' | 'noTrump';
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -30,7 +30,7 @@ export const DEFAULT_RULES: Rules = {
   freeMisses: 1,
   penaltyPerExtraMiss: 5,
   roundPattern: 'up',
-  jokerTurnUp: 'noTrump',
+  jokerTurnUp: 'burn',
 };
 
 export function roundSizes(rules: Rules): number[] {
