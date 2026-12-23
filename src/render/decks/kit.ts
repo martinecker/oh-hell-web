@@ -7,18 +7,61 @@ export const CARD_RADIUS = 34;
 
 export type Ctx = CanvasRenderingContext2D;
 
+/** A barrel shaped card: how far its corners come in from the sides and from the ends, in card units. */
+export interface Cut {
+  side: number;
+  end: number;
+}
+
 export interface Deck {
   label: string;
   /** CSS font shorthand without the size, such as `700 {}px Cinzel` with `{}` for the size. */
   font: string;
   /** The colour of the paper seen from the side. */
   edge: string;
+  /** Left out for the usual rectangle. */
+  cut?: Cut;
   /** Colours that are printed in metal foil. */
   metal: readonly string[];
   /** Colours that give off light. */
   glow: readonly string[];
   face(ctx: Ctx, card: Card): void;
   back(ctx: Ctx): void;
+}
+
+// ---------------------------------------------------------------- the shape of a card
+
+/**
+ * The outline of a card around the origin, anticlockwise with y up. It has the
+ * same number of points for every cut, so that one mesh can take on any of them.
+ */
+export function outline(cut: Cut | undefined, inset = 0, radius = CARD_RADIUS): [number, number][] {
+  const [w, h] = [CARD_W / 2 - inset, CARD_H / 2 - inset];
+  const points: [number, number][] = [];
+  const corners = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
+  corners.forEach(([sx, sy], q) => {
+    for (let i = 0; i <= 7; i++) {
+      const a = ((q + i / 7) * Math.PI) / 2;
+      points.push([sx * (w - radius) + Math.cos(a) * radius, sy * (h - radius) + Math.sin(a) * radius]);
+    }
+    // On to the next corner, in small steps because the edge may be curved.
+    const [nx, ny] = corners[(q + 1) % 4]!;
+    const [x0, y0] = q % 2 ? [sx * w, sy * (h - radius)] : [sx * (w - radius), sy * h];
+    const [x1, y1] = q % 2 ? [nx * w, ny * (h - radius)] : [nx * (w - radius), ny * h];
+    for (let i = 1; i < 14; i++) points.push([x0 + ((x1 - x0) * i) / 14, y0 + ((y1 - y0) * i) / 14]);
+  });
+  if (!cut) return points;
+  return points.map(([x, y]) => [
+    x - Math.sign(x) * cut.side * (Math.abs(x) / 250) * (y / 350) ** 2,
+    y - Math.sign(y) * cut.end * (Math.abs(y) / 350) * (x / 250) ** 2,
+  ]);
+}
+
+/** The same outline as the current path, for clipping or a border. */
+export function cardPath(ctx: Ctx, cut: Cut | undefined, inset = 0, radius = CARD_RADIUS): void {
+  ctx.beginPath();
+  for (const [x, y] of outline(cut, inset, radius)) ctx.lineTo(CARD_W / 2 + x, CARD_H / 2 - y);
+  ctx.closePath();
 }
 
 // ---------------------------------------------------------------- foil and glow
@@ -99,12 +142,15 @@ export function ends(ctx: Ctx, draw: () => void): void {
   }
 }
 
-/** Rank and suit in both corners, in the same spot in every deck so that a fanned hand always reads. */
-export function indices(ctx: Ctx, deck: Pick<Deck, 'font'>, c: SuitCard, color: string, { size = 100, width = 92, weight = 0 } = {}): void {
+/**
+ * Rank and suit in both corners, in the same spot in every deck so that a
+ * fanned hand always reads. `indent` moves them in from a curved edge.
+ */
+export function indices(ctx: Ctx, deck: Pick<Deck, 'font'>, c: SuitCard, color: string, { size = 100, width = 92, weight = 0, indent = 0 } = {}): void {
   const label = RANK_LABELS[c.rank]!;
   ends(ctx, () => {
     ctx.save();
-    ctx.translate(63, 116);
+    ctx.translate(63 + indent, 116);
     ctx.font = deck.font.replace('{}', String(size));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -119,7 +165,7 @@ export function indices(ctx: Ctx, deck: Pick<Deck, 'font'>, c: SuitCard, color: 
       ctx.strokeText(label, 0, 0);
     }
     ctx.restore();
-    drawSuit(ctx, c.suit, 63, 165, 68, color);
+    drawSuit(ctx, c.suit, 63 + indent * 0.55, 165, 68, color);
   });
 }
 

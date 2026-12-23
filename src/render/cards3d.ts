@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, mix, positionLocal, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
-import { CARD_H, CARD_RADIUS, CARD_W, drawCard, loadLettering, type Deck } from './decks';
+import { CARD_H, CARD_W, drawCard, loadLettering, outline, type Cut, type Deck } from './decks';
 import { easeInOut, type Clock, type Ease } from './tween';
 
 /** World size of a card. Everything on the table is measured against this. */
@@ -48,6 +48,18 @@ export async function createCardArt(resolution: number, anisotropy: number, firs
   const mask = atlas(cellW >> 1, cellH >> 1);
   for (const t of [color, mask]) t.anisotropy = anisotropy;
 
+  const geometries = Array.from({ length: 54 }, () => new THREE.BufferGeometry());
+  const blank = new THREE.BufferGeometry();
+  const cut = uniform(new THREE.Vector2());
+  let shaped: Cut | null | undefined = null;
+  const cutCards = (to: Cut | undefined) => {
+    if (to === shaped) return;
+    shaped = to;
+    geometries.forEach((g, i) => shapeCard(g, i, to));
+    shapeCard(blank, BLANK_CELL, to);
+    cut.value.set(to?.side ?? 0, to?.end ?? 0).divideScalar(CARD_W);
+  };
+
   let wanted: Deck | null = null;
   const setDeck = async (deck: Deck) => {
     if (deck === wanted) return;
@@ -56,6 +68,7 @@ export async function createCardArt(resolution: number, anisotropy: number, firs
     if (deck !== wanted) return; // changed their mind in the meantime
     print(color, deck, false);
     print(mask, deck, true);
+    cutCards(deck.cut);
   };
   await setDeck(first);
 
@@ -73,13 +86,15 @@ export async function createCardArt(resolution: number, anisotropy: number, firs
   const haloMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const glow = uniform(0).onObjectUpdate(({ object }) => cardOf(object).glow);
   const glowColor = uniform(new THREE.Color()).onObjectUpdate(({ object }) => cardOf(object).glowColor);
-  const p = positionLocal.xy.abs().sub(vec2(CARD_WIDTH / 2 - 0.06, CARD_HEIGHT / 2 - 0.06));
+  const spot = positionLocal.xy.abs();
+  const bow = spot.yx.div(vec2(CARD_HEIGHT / 2, CARD_WIDTH / 2)).min(1).pow(2).mul(cut);
+  const p = spot.add(bow).sub(vec2(CARD_WIDTH / 2 - 0.06, CARD_HEIGHT / 2 - 0.06));
   const distance = p.max(0).length().sub(0.06);
   haloMaterial.colorNode = vec4(glowColor.rgb, smoothstep(0.26, 0, distance).pow(2.2).mul(glow));
 
   return {
-    geometries: Array.from({ length: 54 }, (_, i) => cardGeometry(i)),
-    blank: cardGeometry(BLANK_CELL),
+    geometries,
+    blank,
     material,
     haloGeometry: new THREE.PlaneGeometry(CARD_WIDTH + 0.6, CARD_HEIGHT + 0.6),
     haloMaterial,
@@ -120,17 +135,8 @@ function print(tex: THREE.CanvasTexture, deck: Deck, mask: boolean): void {
 }
 
 /** A thin rounded slab whose front, back and edge all read from the one atlas. */
-function cardGeometry(cell: number): THREE.BufferGeometry {
-  const r = (CARD_RADIUS / CARD_W) * CARD_WIDTH;
-  const outline: [number, number][] = [];
-  const steps = 7;
-  const corners = [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]] as const;
-  for (const [sx, sy, q] of corners) {
-    for (let i = 0; i <= steps; i++) {
-      const a = ((q + i / steps) * Math.PI) / 2;
-      outline.push([sx * (CARD_WIDTH / 2 - r) + Math.cos(a) * r, sy * (CARD_HEIGHT / 2 - r) + Math.sin(a) * r]);
-    }
-  }
+function shapeCard(g: THREE.BufferGeometry, cell: number, cut: Cut | undefined): void {
+  const rim = outline(cut).map(([x, y]) => [x / CARD_W, y / CARD_W] as const);
 
   const position: number[] = [];
   const normal: number[] = [];
@@ -147,20 +153,20 @@ function cardGeometry(cell: number): THREE.BufferGeometry {
     return position.length / 3 - 1;
   };
 
-  const n = outline.length;
+  const n = rim.length;
   const z = CARD_THICKNESS / 2;
   for (const side of [1, -1]) {
     const c = side > 0 ? cell : BACK_CELL;
     const centre = push(0, 0, side * z, 0, 0, side, c, 0, 0);
-    outline.forEach(([x, y]) => push(x, y, side * z, 0, 0, side, c, side * x, y));
+    rim.forEach(([x, y]) => push(x, y, side * z, 0, 0, side, c, side * x, y));
     for (let i = 0; i < n; i++) {
       const a = centre + 1 + i;
       const b = centre + 1 + ((i + 1) % n);
       indices.push(centre, side > 0 ? a : b, side > 0 ? b : a);
     }
   }
-  outline.forEach(([x, y], i) => {
-    const [x2, y2] = outline[(i + 1) % n]!;
+  rim.forEach(([x, y], i) => {
+    const [x2, y2] = rim[(i + 1) % n]!;
     const len = Math.hypot(x2 - x, y2 - y) || 1;
     const nx = (y2 - y) / len;
     const ny = -(x2 - x) / len;
@@ -171,12 +177,16 @@ function cardGeometry(cell: number): THREE.BufferGeometry {
     indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
   });
 
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  return g;
+  // The outline always has as many points, so a new cut only moves the ones that are there.
+  for (const [name, values, size] of [['position', position, 3], ['normal', normal, 3], ['uv', uvs, 2]] as const) {
+    const old = g.getAttribute(name) as THREE.BufferAttribute | undefined;
+    if (old) {
+      old.copyArray(values);
+      old.needsUpdate = true;
+    } else g.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+  }
+  if (!g.index) g.setIndex(indices);
+  g.computeBoundingSphere();
 }
 
 const cardOf = (o: THREE.Object3D | null | undefined): Card3D => o!.userData.card as Card3D;

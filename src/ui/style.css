@@ -375,4 +375,4 @@ tfoot td { padding-right: 0.4rem; }
 .deck canvas { width: 100%; max-width: 132px; aspect-ratio: 4 / 3; }
 .deck:hover { background: rgb(217 165 80 / 0.16); }
 .deck[aria-pressed='true'] { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright); background: rgb(217 165 80 / 0.2); }
-@media (max-height: 480px) { .decks { grid-template-columns: repeat(6, minmax(0, 1fr)); } .deck { font-size: 0.75rem; } }
+@media (max-height: 480px) { .decks { grid-template-columns: repeat(5, minmax(0, 1fr)); } .deck { font-size: 0.75rem; } }

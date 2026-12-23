@@ -1,5 +1,5 @@
 import { JOKER_A } from '../engine/cards';
-import { CARD_H, CARD_RADIUS, CARD_W, DECK_NAMES, DECKS, drawCard, loadLettering, type DeckName } from '../render/decks';
+import { CARD_H, CARD_W, cardPath, DECK_NAMES, DECKS, drawCard, loadLettering, type DeckName } from '../render/decks';
 import { h } from './dom';
 
 const QUEEN_OF_HEARTS = 49;
@@ -37,8 +37,7 @@ function fan(canvas: HTMLCanvasElement, name: DeckName): void {
     ctx.rotate(turn);
     ctx.scale(k, k);
     ctx.translate(-CARD_W / 2, -CARD_H / 2);
-    ctx.beginPath();
-    ctx.roundRect(0, 0, CARD_W, CARD_H, CARD_RADIUS);
+    cardPath(ctx, DECKS[name].cut);
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 8 * scale;
     ctx.fillStyle = '#000';
