@@ -108,7 +108,8 @@ button:disabled { cursor: not-allowed; }
 
 /* ---------------------------------------------------------------- table */
 
-.hud { position: absolute; inset: 0; }
+/* Isolated, so that no layer in here can end up on top of a sheet. */
+.hud { position: absolute; inset: 0; isolation: isolate; }
 
 .topbar {
   position: absolute;
