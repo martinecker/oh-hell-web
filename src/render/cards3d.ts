@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, mix, positionLocal, smoothstep, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
-import { CARD_H, CARD_RADIUS, CARD_W, drawCardBack, drawCardFace } from './cardArt';
+import { CARD_H, CARD_RADIUS, CARD_W, drawCard, loadLettering, type Deck } from './decks';
 import { easeInOut, type Clock, type Ease } from './tween';
 
 /** World size of a card. Everything on the table is measured against this. */
@@ -33,26 +33,42 @@ export interface CardArt {
   material: THREE.Material;
   haloGeometry: THREE.BufferGeometry;
   haloMaterial: THREE.Material;
+  /** Reprints all 54 cards in another style, wherever they are. */
+  setDeck(deck: Deck): Promise<void>;
 }
 
-export async function createCardArt(resolution: number, anisotropy: number): Promise<CardArt> {
-  await document.fonts.load('100px Limelight', 'JQKA0123456789OER');
+/** How strongly the light-giving inks of a deck shine. */
+const GLOW = 0.75;
+
+export async function createCardArt(resolution: number, anisotropy: number, first: Deck): Promise<CardArt> {
   const cellW = Math.round(408 * resolution);
   const cellH = Math.round(571 * resolution);
-  const color = atlas(cellW, cellH, false);
+  const color = atlas(cellW, cellH);
   color.colorSpace = THREE.SRGBColorSpace;
-  const foil = atlas(cellW >> 1, cellH >> 1, true);
-  for (const t of [color, foil]) t.anisotropy = anisotropy;
+  const mask = atlas(cellW >> 1, cellH >> 1);
+  for (const t of [color, mask]) t.anisotropy = anisotropy;
+
+  let wanted: Deck | null = null;
+  const setDeck = async (deck: Deck) => {
+    if (deck === wanted) return;
+    wanted = deck;
+    await loadLettering(deck);
+    if (deck !== wanted) return; // changed their mind in the meantime
+    print(color, deck, false);
+    print(mask, deck, true);
+  };
+  await setDeck(first);
 
   const material = new THREE.MeshStandardNodeMaterial();
   const dim = uniform(1).onObjectUpdate(({ object }) => cardOf(object).dim);
   const lift = uniform(0).onObjectUpdate(({ object }) => cardOf(object).lit);
   const ink = texture(color, uv()).rgb;
-  const gold = texture(foil, uv()).r;
+  const gold = texture(mask, uv()).r;
+  const light = texture(mask, uv()).g;
   material.colorNode = vec4(ink.mul(dim), 1);
   material.metalnessNode = gold.mul(0.6);
   material.roughnessNode = mix(float(0.82), float(0.34), gold);
-  material.emissiveNode = ink.mul(lift).mul(dim);
+  material.emissiveNode = ink.mul(lift.add(light.mul(GLOW))).mul(dim);
 
   const haloMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const glow = uniform(0).onObjectUpdate(({ object }) => cardOf(object).glow);
@@ -67,13 +83,24 @@ export async function createCardArt(resolution: number, anisotropy: number): Pro
     material,
     haloGeometry: new THREE.PlaneGeometry(CARD_WIDTH + 0.6, CARD_HEIGHT + 0.6),
     haloMaterial,
+    setDeck,
   };
 }
 
-function atlas(cellW: number, cellH: number, foil: boolean): THREE.CanvasTexture {
+function atlas(cellW: number, cellH: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = cellW * COLS;
   canvas.height = cellH * ROWS;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+function print(tex: THREE.CanvasTexture, deck: Deck, mask: boolean): void {
+  const canvas = tex.image as HTMLCanvasElement;
+  const cellW = canvas.width / COLS;
+  const cellH = canvas.height / ROWS;
   const ctx = canvas.getContext('2d')!;
   for (let i = 0; i < COLS * ROWS; i++) {
     ctx.save();
@@ -82,18 +109,14 @@ function atlas(cellW: number, cellH: number, foil: boolean): THREE.CanvasTexture
     ctx.clip();
     ctx.translate((i % COLS) * cellW, Math.floor(i / COLS) * cellH);
     ctx.scale(cellW / CARD_W, cellH / CARD_H);
-    if (i < 54) drawCardFace(ctx, i, foil);
-    else if (i === BACK_CELL) drawCardBack(ctx, foil);
+    if (i <= BACK_CELL) drawCard(ctx, deck, i === BACK_CELL ? null : i, mask);
     else {
-      ctx.fillStyle = foil ? '#000' : '#efe4cd';
+      ctx.fillStyle = mask ? '#000' : deck.edge;
       ctx.fillRect(0, 0, CARD_W, CARD_H);
     }
     ctx.restore();
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  return tex;
+  tex.needsUpdate = true;
 }
 
 /** A thin rounded slab whose front, back and edge all read from the one atlas. */

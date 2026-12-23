@@ -1,16 +1,8 @@
-import { CLUBS, DIAMONDS, HEARTS, isJoker, isRedSuit, JOKER_A, RANK_LABELS, rankOf, SPADES, suitOf, type Card, type Suit } from '../engine/cards';
+import '@fontsource/limelight/latin-400.css';
+import { isRedSuit, JOKER_A, RANK_LABELS, type Suit } from '../../engine/cards';
+import { CARD_H, CARD_W, diamond, drawSuit, frame, gradient, line, pips, rays, roundRect, suitCard, type Ctx, type Deck } from './kit';
 
-/**
- * Every card is drawn in code at 500 x 700 units: ivory art deco faces, gold
- * foil, horned court figures and black jokers. The same drawing runs a second
- * time with a mask palette to find out where the foil is.
- */
-export const CARD_W = 500;
-export const CARD_H = 700;
-export const CARD_RADIUS = 34;
-
-type Ctx = CanvasRenderingContext2D;
-
+/** The house deck: ivory art deco faces, gold foil, horned court figures and black jokers. */
 interface Palette {
   paper: string;
   paperShade: string;
@@ -41,22 +33,26 @@ const COLOR: Palette = {
   nightSoft: '#2a1219',
 };
 
-const FOIL: Palette = Object.fromEntries(
-  Object.keys(COLOR).map((k) => [k, k.startsWith('gold') ? '#ffffff' : '#000000']),
-) as unknown as Palette;
+export const deco: Deck = {
+  label: 'Infernal Deco',
+  font: '400 {}px Limelight',
+  edge: '#efe4cd',
+  metal: [COLOR.gold, COLOR.goldDeep],
+  glow: [],
+  face(ctx, card) {
+    const c = suitCard(card);
+    if (c) drawSuitCard(ctx, COLOR, c.suit, c.rank);
+    else drawJoker(ctx, COLOR, card === JOKER_A);
+  },
+  back: drawBack,
+};
 
-export function drawCardFace(ctx: Ctx, card: Card, foil = false): void {
-  const p = foil ? FOIL : COLOR;
-  if (isJoker(card)) drawJoker(ctx, p, card === JOKER_A);
-  else drawSuitCard(ctx, p, suitOf(card), rankOf(card));
-}
-
-export function drawCardBack(ctx: Ctx, foil = false): void {
-  const p = foil ? FOIL : COLOR;
+function drawBack(ctx: Ctx): void {
+  const p = COLOR;
   ctx.fillStyle = p.paper;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
   roundRect(ctx, 18, 18, CARD_W - 36, CARD_H - 36, 22);
-  ctx.fillStyle = foil ? '#000' : gradient(ctx, 0, 0, CARD_W, CARD_H, ['#8a0f22', '#a5142a', '#7a0c1d']);
+  ctx.fillStyle = gradient(ctx, 0, 0, CARD_W, CARD_H, ['#8a0f22', '#a5142a', '#7a0c1d']);
   ctx.fill();
   ctx.save();
   ctx.clip();
@@ -69,7 +65,7 @@ export function drawCardBack(ctx: Ctx, foil = false): void {
       const y = row * r * 0.86 + 28;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = foil ? '#000' : row % 2 ? '#95112a' : '#7a0c1e';
+      ctx.fillStyle = row % 2 ? '#95112a' : '#7a0c1e';
       ctx.fill();
       ctx.lineWidth = 2.4;
       ctx.stroke();
@@ -111,7 +107,7 @@ export function drawCardBack(ctx: Ctx, foil = false): void {
   ctx.fill();
   ctx.beginPath();
   ctx.arc(0, 0, 40, 0, Math.PI * 2);
-  ctx.fillStyle = foil ? '#000' : '#7d0d1d';
+  ctx.fillStyle = '#7d0d1d';
   ctx.fill();
   // Point symmetric so a card looks the same either way up.
   for (const turn of [0, Math.PI]) {
@@ -147,7 +143,7 @@ function drawSuitCard(ctx: Ctx, p: Palette, suit: Suit, rank: number): void {
 
   if (rank === 12) ace(ctx, p, suit, color);
   else if (rank >= 9) court(ctx, p, suit, rank);
-  else pips(ctx, suit, rank + 2, color);
+  else pips(ctx, rank + 2, (size) => drawSuit(ctx, suit, 0, 0, size, color));
 }
 
 function index(ctx: Ctx, label: string, suit: Suit, color: string): void {
@@ -166,28 +162,6 @@ function index(ctx: Ctx, label: string, suit: Suit, color: string): void {
   ctx.strokeText(label, 0, 0);
   ctx.restore();
   drawSuit(ctx, suit, 63, 165, 68, color);
-}
-
-const PIP_ROWS: Record<number, [number, number][]> = {
-  2: [[1, 0], [1, 1]],
-  3: [[1, 0], [1, 0.5], [1, 1]],
-  4: [[0, 0], [2, 0], [0, 1], [2, 1]],
-  5: [[0, 0], [2, 0], [1, 0.5], [0, 1], [2, 1]],
-  6: [[0, 0], [2, 0], [0, 0.5], [2, 0.5], [0, 1], [2, 1]],
-  7: [[0, 0], [2, 0], [1, 0.25], [0, 0.5], [2, 0.5], [0, 1], [2, 1]],
-  8: [[0, 0], [2, 0], [1, 0.25], [0, 0.5], [2, 0.5], [1, 0.75], [0, 1], [2, 1]],
-  9: [[0, 0], [2, 0], [0, 1 / 3], [2, 1 / 3], [1, 0.5], [0, 2 / 3], [2, 2 / 3], [0, 1], [2, 1]],
-  10: [[0, 0], [2, 0], [1, 1 / 6], [0, 1 / 3], [2, 1 / 3], [0, 2 / 3], [2, 2 / 3], [1, 5 / 6], [0, 1], [2, 1]],
-};
-
-function pips(ctx: Ctx, suit: Suit, count: number, color: string): void {
-  const size = count <= 3 ? 112 : count <= 6 ? 94 : 84;
-  const top = count <= 3 ? 150 : 128;
-  for (const [col, row] of PIP_ROWS[count]!) {
-    const x = 250 + (col - 1) * 82;
-    const y = top + row * (CARD_H - top * 2);
-    drawSuit(ctx, suit, x, y, size, color, row > 0.5);
-  }
 }
 
 function ace(ctx: Ctx, p: Palette, suit: Suit, color: string): void {
@@ -530,8 +504,7 @@ function cap(ctx: Ctx, p: Palette, main: string, deep: string): void {
 // ---------------------------------------------------------------- jokers
 
 function drawJoker(ctx: Ctx, p: Palette, red: boolean): void {
-  const foil = p === FOIL;
-  ctx.fillStyle = foil ? '#000' : gradient(ctx, 0, 0, 0, CARD_H, red ? ['#7a0c1e', '#2a070f', '#7a0c1e'] : ['#3a3142', '#100c13', '#3a3142']);
+  ctx.fillStyle = gradient(ctx, 0, 0, 0, CARD_H, red ? ['#7a0c1e', '#2a070f', '#7a0c1e'] : ['#3a3142', '#100c13', '#3a3142']);
   ctx.fillRect(0, 0, CARD_W, CARD_H);
   frame(ctx, p.gold, 16, 5, 22);
   frame(ctx, p.gold, 27, 1.8, 14);
@@ -547,7 +520,7 @@ function drawJoker(ctx: Ctx, p: Palette, red: boolean): void {
     ctx.translate(250, 350);
     ctx.rotate(turn);
     ctx.translate(-250, -350);
-    ctx.fillStyle = foil ? '#000' : red ? '#5c0a18' : '#292231';
+    ctx.fillStyle = red ? '#5c0a18' : '#292231';
     roundRect(ctx, 33, 33, 72, 300, 8);
     ctx.fill();
     ctx.fillStyle = p.gold;
@@ -676,33 +649,9 @@ function horns(ctx: Ctx, color: string, spread: number): void {
   }
 }
 
-const SUIT_PATHS: Record<Suit, string> = {
-  [CLUBS]:
-    'M0 -50 C15 -50 26 -39 26 -25 C26 -18 23 -12 18 -7 C21 -9 25 -10 29 -10 C42 -10 52 1 52 14 C52 28 41 38 28 38 C18 38 10 33 5 24 C6 37 11 45 20 50 L-20 50 C-11 45 -6 37 -5 24 C-10 33 -18 38 -28 38 C-41 38 -52 28 -52 14 C-52 1 -42 -10 -29 -10 C-25 -10 -21 -9 -18 -7 C-23 -12 -26 -18 -26 -25 C-26 -39 -15 -50 0 -50Z',
-  [DIAMONDS]: 'M0 -54 C11 -33 25 -15 42 0 C25 15 11 33 0 54 C-11 33 -25 15 -42 0 C-25 -15 -11 -33 0 -54Z',
-  [SPADES]:
-    'M0 -52 C10 -30 50 -12 50 16 C50 30 39 39 27 39 C17 39 9 33 5 24 C6 37 11 46 20 51 L-20 51 C-11 46 -6 37 -5 24 C-9 33 -17 39 -27 39 C-39 39 -50 30 -50 16 C-50 -12 -10 -30 0 -52Z',
-  [HEARTS]:
-    'M0 50 C-10 28 -50 8 -50 -20 C-50 -37 -38 -48 -24 -48 C-13 -48 -4 -41 0 -29 C4 -41 13 -48 24 -48 C38 -48 50 -37 50 -20 C50 8 10 28 0 50Z',
-};
-
-/** The suit outlines as SVG path data in a box of about 100 x 100 around the origin. */
-export const suitPath = (suit: Suit): string => SUIT_PATHS[suit];
-
-export function drawSuit(ctx: Ctx, suit: Suit, x: number, y: number, size: number, color: string, flip = false): void {
-  ctx.save();
-  ctx.translate(x, y);
-  if (flip) ctx.rotate(Math.PI);
-  ctx.scale(size / 104, size / 104);
-  ctx.fillStyle = color;
-  ctx.fill(new Path2D(SUIT_PATHS[suit]));
-  ctx.restore();
-}
-
 function paper(ctx: Ctx, p: Palette): void {
   ctx.fillStyle = p.paper;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
-  if (p === FOIL) return;
   const g = ctx.createRadialGradient(250, 350, 120, 250, 350, 460);
   g.addColorStop(0, 'rgba(255,252,242,0.75)');
   g.addColorStop(1, 'rgba(206,178,134,0.14)');
@@ -710,46 +659,3 @@ function paper(ctx: Ctx, p: Palette): void {
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 }
 
-function frame(ctx: Ctx, color: string, inset: number, width: number, radius: number): void {
-  roundRect(ctx, inset, inset, CARD_W - inset * 2, CARD_H - inset * 2, radius);
-  ctx.lineWidth = width;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-}
-
-function rays(ctx: Ctx, x: number, y: number, r0: number, r1: number, n: number, from: number, to: number, color: string, width: number): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  const full = Math.abs(to - from) >= Math.PI * 2 - 1e-6;
-  for (let i = 0; i < n; i++) {
-    const a = from + (to - from) * (full ? i / n : i / (n - 1));
-    line(ctx, x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * r1, y + Math.sin(a) * r1);
-  }
-}
-
-function line(ctx: Ctx, x0: number, y0: number, x1: number, y1: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x0, y0);
-  ctx.lineTo(x1, y1);
-  ctx.stroke();
-}
-
-function diamond(ctx: Ctx, rx: number, ry: number): void {
-  ctx.beginPath();
-  ctx.moveTo(0, -ry);
-  ctx.lineTo(rx, 0);
-  ctx.lineTo(0, ry);
-  ctx.lineTo(-rx, 0);
-  ctx.closePath();
-}
-
-function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
-
-function gradient(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, stops: string[]): CanvasGradient {
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
-  return g;
-}

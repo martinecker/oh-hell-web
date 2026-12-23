@@ -2,6 +2,7 @@ import { leaders, type RoundResult } from '../engine/game';
 import type { SeatConfig } from '../host/host';
 import type { Settings } from '../settings';
 import { field, h, segmented } from './dom';
+import { deckPicker } from './deckPicker';
 
 /** Full-screen and modal panels. One at a time, except that `modal` may cover the title. */
 export class Sheets {
@@ -111,7 +112,7 @@ export class Sheets {
       start,
       h('div', { class: 'links' },
         h('button', { type: 'button', class: 'link', onclick: on.rules }, 'How to play'),
-        h('button', { type: 'button', class: 'link', onclick: on.settings }, 'Settings'),
+        h('button', { type: 'button', class: 'link', onclick: on.settings }, 'Decks and settings'),
       ),
     );
   }
@@ -122,7 +123,7 @@ export class Sheets {
     void this.modal('small', 'Menu',
       h('div', { class: 'stack' },
         h('button', { type: 'button', class: 'secondary', onclick: on.rules }, 'How to play'),
-        h('button', { type: 'button', class: 'secondary', onclick: on.settings }, 'Settings'),
+        h('button', { type: 'button', class: 'secondary', onclick: on.settings }, 'Decks and settings'),
         h('button', { type: 'button', class: 'secondary', onclick: on.quit }, 'Leave the table'),
       ),
       h('p', { class: 'note' }, 'Your game is saved. You can continue it from the title screen.'),
@@ -132,7 +133,8 @@ export class Sheets {
   settings(s: Settings, info: string, onChange: () => void): Promise<void> {
     const pick = <K extends keyof Settings>(key: K, label: string, choices: { value: Settings[K]; label: string }[]) =>
       field(label, segmented(label, choices, s[key], (v) => { s[key] = v; onChange(); }));
-    return this.modal('small', 'Settings',
+    return this.modal('small', 'Decks and settings',
+      deckPicker(s.deck, (v) => { s.deck = v; onChange(); }),
       pick('sound', 'Sound', [{ value: true, label: 'On' }, { value: false, label: 'Off' }]),
       pick('speed', 'Game speed', [{ value: 'relaxed', label: 'Relaxed' }, { value: 'normal', label: 'Normal' }, { value: 'fast', label: 'Fast' }]),
       pick('felt', 'Felt', [{ value: 'emerald', label: 'Emerald' }, { value: 'crimson', label: 'Crimson' }, { value: 'midnight', label: 'Midnight' }]),

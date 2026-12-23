@@ -13,7 +13,12 @@
   },
   "dependencies": {
     "@fontsource-variable/jost": "^5.3.1",
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/kaisei-tokumin": "^5.3.2",
     "@fontsource/limelight": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/smythe": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

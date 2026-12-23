@@ -2,7 +2,7 @@
 
 The trick-taking card game (also known as Up and Down the River, or something close to Wizard) in the browser, in 3D. For 3 or 4 players: alone against the AI, or pass and play on one device with AI filling the empty seats.
 
-Rendered with three.js on WebGPU, falling back to WebGL 2 where WebGPU is missing. Card art, table, room and sounds are all generated in code, so there are no asset files.
+Rendered with three.js on WebGPU, falling back to WebGL 2 where WebGPU is missing. Card art, table, room and sounds are all generated in code, so there are no asset files apart from the fonts. Six card decks come with it: Infernal Deco, Belle Époque, Brass & Steam, Neon Orbit, Celestial and Edo Woodblock.
 
 ## Running it
 
@@ -48,4 +48,5 @@ The house rules left these open, so they are choices. All of them live in `src/e
 - `src/host`: `GameHost` is the seam for online play. `LocalHost` runs the engine in the tab; a network host would deliver the same updates from a server.
 - `src/director.ts`: shows a host's updates one by one and asks for input.
 - `src/render`: the table, cards, camera and post-processing.
+- `src/render/decks`: one file per card style. A new deck needs a `face`, a `back`, a font and its lists of metallic and glowing colours, plus a line in `index.ts`.
 - `src/ui`: name plates, bidding, menus.

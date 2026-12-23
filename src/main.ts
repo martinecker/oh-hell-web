@@ -7,6 +7,7 @@ import { DEFAULT_RULES } from './engine/rules';
 import type { SeatConfig } from './host/host';
 import { clearSavedGame, loadSavedGame, LocalHost } from './host/localHost';
 import { createCardArt } from './render/cards3d';
+import { DECKS } from './render/decks';
 import { Room } from './render/room';
 import { guessQuality, Stage } from './render/stage';
 import { TableView } from './render/tableView';
@@ -27,7 +28,7 @@ async function boot(): Promise<void> {
   const sound = new Sound();
   const room = new Room(stage.scene, quality === 'high' ? 130 : 60);
   stage.addShadowLight(room.key);
-  const art = await createCardArt(quality === 'low' ? 0.7 : 1, Math.min(8, stage.renderer.getMaxAnisotropy()));
+  const art = await createCardArt(quality === 'low' ? 0.7 : 1, Math.min(8, stage.renderer.getMaxAnisotropy()), DECKS[settings.deck] ?? DECKS.deco);
   const table = new TableView(stage, room, art, sound);
 
   const ui = $('ui');
@@ -69,6 +70,7 @@ async function boot(): Promise<void> {
   const applySettings = () => {
     sound.enabled = settings.sound;
     stage.clock.speed = Number(query.get('speed')) || SPEEDS[settings.speed];
+    void art.setDeck(DECKS[settings.deck] ?? DECKS.deco);
     room.setFelt(settings.felt);
     const wanted = settings.quality === 'auto' ? guessQuality() : settings.quality;
     if (settings.quality !== 'auto' && wanted !== stage.quality) stage.setQuality(wanted);

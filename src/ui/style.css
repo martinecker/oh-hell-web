@@ -369,3 +369,10 @@ tfoot td { padding-right: 0.4rem; }
   .bubble.pop, .sheet { animation-duration: 0.01s; }
   .bubble.pop { opacity: 1; animation: none; }
 }
+
+.decks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.7rem; }
+.deck { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.5rem 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 6px; background: rgb(217 165 80 / 0.06); font-size: 0.88rem; line-height: 1.2; }
+.deck canvas { width: 100%; max-width: 132px; aspect-ratio: 4 / 3; }
+.deck:hover { background: rgb(217 165 80 / 0.16); }
+.deck[aria-pressed='true'] { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright); background: rgb(217 165 80 / 0.2); }
+@media (max-height: 480px) { .decks { grid-template-columns: repeat(6, minmax(0, 1fr)); } .deck { font-size: 0.75rem; } }

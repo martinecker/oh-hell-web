@@ -1,11 +1,13 @@
 import type { Difficulty } from './ai/ai';
 import type { Rules } from './engine/rules';
+import type { DeckName } from './render/decks';
 import type { Felt } from './render/room';
 import type { Quality } from './render/stage';
 
 export interface Settings {
   sound: boolean;
   speed: 'relaxed' | 'normal' | 'fast';
+  deck: DeckName;
   felt: Felt;
   quality: Quality | 'auto';
   players: 3 | 4;
@@ -22,6 +24,7 @@ export const SPEEDS: Record<Settings['speed'], number> = { relaxed: 0.75, normal
 const DEFAULTS: Settings = {
   sound: true,
   speed: 'normal',
+  deck: 'deco',
   felt: 'emerald',
   quality: 'auto',
   players: 4,
