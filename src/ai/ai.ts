@@ -1,7 +1,8 @@
 import { DECK_SIZE, isJoker, rankOf, suitOf, type Card, type Suit } from '../engine/cards';
 import type { Action, PlayerView } from '../engine/game';
 import type { Rng } from '../engine/rng';
-import { beats, forbiddenBid, scoreRound, type Play } from '../engine/rules';
+import { beats, forbiddenBid, type Play } from '../engine/rules';
+import { scoreRound } from '../engine/scoring';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 

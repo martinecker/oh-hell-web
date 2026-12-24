@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLUBS, DIAMONDS, HEARTS, JOKER_A, JOKER_B, makeCard, SPADES, type Suit } from '../src/engine/cards';
-import { DEFAULT_RULES as R, forbiddenBid, legalCards, roundSizes, scoreRound, winningIndex } from '../src/engine/rules';
+import { DEFAULT_RULES as R, forbiddenBid, legalCards, roundSizes, winningIndex } from '../src/engine/rules';
+import { cleanScoring, describeScoring, HOUSE_SCORING, presetName, SCORING_PRESETS, scoreRound } from '../src/engine/scoring';
 
 const c = (s: Suit, label: string) =>
   makeCard(s, ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(label));
@@ -73,5 +74,31 @@ describe('winning a trick', () => {
   it('goes to the second joker, whichever one it is', () => {
     expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), JOKER_B), SPADES)).toBe(2);
     expect(winningIndex(trick(JOKER_B, JOKER_A, c(SPADES, 'A')), SPADES)).toBe(1);
+  });
+});
+
+describe('scoring variants', () => {
+  const by = (name: string) => SCORING_PRESETS.find((p) => p.name === name)!.scoring;
+  const table = (name: string) => [[2, 2], [0, 0], [2, 1], [2, 3], [2, 0], [0, 4]].map(([bid, took]) => scoreRound(by(name), bid!, took!));
+  it('match their rules', () => {
+    expect(table('Our house')).toEqual([18, 10, 0, 0, -5, -15]);
+    expect(table('Simple')).toEqual([12, 10, 0, 0, 0, 0]);
+    expect(table('Every trick counts')).toEqual([12, 10, 1, 3, 0, 4]);
+    expect(table('Wizard')).toEqual([40, 20, -10, -10, -20, -40]);
+  });
+  it('are recognised by their numbers', () => {
+    for (const p of SCORING_PRESETS) expect(presetName({ ...p.scoring })).toBe(p.name);
+    expect(presetName({ ...by('Simple'), freeMisses: 3 })).toBe('Simple');
+    expect(presetName({ ...HOUSE_SCORING, madeBonus: 11 })).toBeNull();
+  });
+  it('are described correctly', () => {
+    expect(describeScoring(HOUSE_SCORING)).toBe('Make your bid for 10 points plus 4 per trick. Miss by one and you score nothing. Every trick beyond that costs 5 points.');
+    expect(describeScoring(by('Simple'))).toBe('Make your bid for 10 points plus 1 per trick. Miss it and you score nothing.');
+    expect(describeScoring(by('Every trick counts'))).toBe('Every trick you take scores 1 point, and making your bid adds 10.');
+    expect(describeScoring(by('Wizard'))).toBe('Make your bid for 20 points plus 10 per trick. Every trick you are off by costs 10 points.');
+  });
+  it('survive storage only when they make sense', () => {
+    expect(cleanScoring({ ...HOUSE_SCORING, extra: 1 })).toEqual(HOUSE_SCORING);
+    for (const bad of [null, 5, {}, { ...HOUSE_SCORING, madeBonus: '10' }, { ...HOUSE_SCORING, madeBonus: 101 }]) expect(cleanScoring(bad)).toBeNull();
   });
 });

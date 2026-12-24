@@ -1,19 +1,15 @@
 import { isJoker, rankOf, suitOf, type Card, type Suit } from './cards';
+import { HOUSE_SCORING, type Scoring } from './scoring';
 
 /**
  * Everything house-rule shaped lives here. The first block is what the house
  * rules spell out; the second block is choices they leave open.
  */
-export interface Rules {
+export interface Rules extends Scoring {
   minCards: number;
   maxCards: number;
   /** The bids of a round may not add up to the number of tricks. */
   screwTheDealer: boolean;
-  madeBonus: number;
-  pointsPerTrick: number;
-  /** Tricks you may be off by before the penalty starts. */
-  freeMisses: number;
-  penaltyPerExtraMiss: number;
 
   /** 'up': 1..max. 'upDown': 1..max..1. */
   roundPattern: 'up' | 'upDown';
@@ -25,10 +21,7 @@ export const DEFAULT_RULES: Rules = {
   minCards: 1,
   maxCards: 10,
   screwTheDealer: true,
-  madeBonus: 10,
-  pointsPerTrick: 4,
-  freeMisses: 1,
-  penaltyPerExtraMiss: 5,
+  ...HOUSE_SCORING,
   roundPattern: 'up',
   jokerTurnUp: 'burn',
 };
@@ -37,12 +30,6 @@ export function roundSizes(rules: Rules): number[] {
   const up: number[] = [];
   for (let n = rules.minCards; n <= rules.maxCards; n++) up.push(n);
   return rules.roundPattern === 'up' ? up : [...up, ...up.slice(0, -1).reverse()];
-}
-
-export function scoreRound(rules: Rules, bid: number, tricks: number): number {
-  if (bid === tricks) return rules.madeBonus + rules.pointsPerTrick * tricks;
-  const over = Math.abs(bid - tricks) - rules.freeMisses;
-  return over > 0 ? -rules.penaltyPerExtraMiss * over : 0;
 }
 
 /** The bid the last bidder may not make, or null when every bid is open. */

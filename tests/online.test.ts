@@ -5,13 +5,14 @@ import { WebSocket } from 'ws';
 import { chooseAction } from '../src/ai/ai';
 import type { PlayerView } from '../src/engine/game';
 import { Rng } from '../src/engine/rng';
+import { HOUSE_SCORING, SCORING_PRESETS } from '../src/engine/scoring';
 import type { ClientMessage, RoomInfo, ServerMessage, TableOptions } from '../src/net/protocol';
 import { serveOnline } from '../src/server/online';
 import { GRACE, KEEP, Rooms, type Peer, type Think } from '../src/server/rooms';
 
 const rng = new Rng(7);
 const think: Think = async (view) => chooseAction(view, 'easy', rng);
-const options: TableOptions = { players: 4, difficulty: 'easy', roundPattern: 'up', jokerTurnUp: 'burn' };
+const options: TableOptions = { players: 4, difficulty: 'easy', roundPattern: 'up', jokerTurnUp: 'burn', scoring: HOUSE_SCORING };
 
 /** A person at an online table, as far as the server can tell. */
 class Guest implements Peer {
@@ -221,6 +222,17 @@ describe('online tables', () => {
     expect(c.room!.host).toBe(1);
     c.say({ t: 'leave' });
     expect(rooms.size).toBe(0);
+  });
+
+  it('scores by what the table agreed on, and refuses impossible numbers', async () => {
+    const wizard = SCORING_PRESETS.find((p) => p.name === 'Wizard')!.scoring;
+    const [a] = open(rooms, [], { ...options, scoring: wizard }) as [Guest];
+    a.say({ t: 'start' });
+    await playOut([a]);
+    for (const r of a.view!.results) r.points.forEach((p, i) => expect(p).toBe(r.bids[i] === r.tricks[i] ? 20 + 10 * r.tricks[i]! : -10 * Math.abs(r.bids[i]! - r.tricks[i]!)));
+    for (const bad of [undefined, {}, { ...wizard, madeBonus: 1e9 }, { ...wizard, pointsPerTrick: -1 }, { ...wizard, freeMisses: 0.5 }, { ...wizard, tricksAlwaysCount: 1 }]) {
+      expect(new Guest(rooms).say({ t: 'create', name: 'X', options: { ...options, scoring: bad } }).refused).toEqual(['bad']);
+    }
   });
 
   it('lets a late guest take over from the AI', async () => {

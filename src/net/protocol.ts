@@ -1,6 +1,7 @@
 import type { Difficulty } from '../ai/ai';
 import type { GameEvent, PlayerView } from '../engine/game';
 import type { Rules } from '../engine/rules';
+import type { Scoring } from '../engine/scoring';
 
 /** What the person who opens a table decides about it. */
 export interface TableOptions {
@@ -8,6 +9,7 @@ export interface TableOptions {
   difficulty: Difficulty;
   roundPattern: Rules['roundPattern'];
   jokerTurnUp: Rules['jokerTurnUp'];
+  scoring: Scoring;
 }
 
 export interface SeatInfo {

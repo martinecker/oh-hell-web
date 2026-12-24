@@ -44,6 +44,8 @@ Query parameters: `?webgl` forces the fallback renderer, `?seed=1` fixes the dea
 - The bids may not add up to the number of tricks, which limits the last bidder, the dealer.
 - Making a bid scores 10 plus 4 per trick. Missing by one scores 0. Every trick beyond that costs 5.
 
+The scoring can be changed on the title screen, with presets for common variants or number by number. The presets are in `src/engine/scoring.ts`.
+
 The house rules left these open, so they are choices. All of them live in `src/engine/rules.ts`:
 
 | Question | Choice |

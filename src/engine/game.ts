@@ -1,6 +1,7 @@
 import { fullDeck, isJoker, sortHand, suitOf, type Card, type Suit } from './cards';
 import { Rng } from './rng';
-import { forbiddenBid, legalCards, roundSizes, scoreRound, winningIndex, type Play, type Rules } from './rules';
+import { forbiddenBid, legalCards, roundSizes, winningIndex, type Play, type Rules } from './rules';
+import { scoreRound } from './scoring';
 
 export type Phase = 'bidding' | 'playing' | 'roundOver' | 'gameOver';
 

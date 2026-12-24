@@ -320,6 +320,14 @@ button:disabled { cursor: not-allowed; }
   white-space: nowrap;
 }
 .house { margin: 0.2rem 0 0.7rem; }
+.house + .house { margin-top: -0.7rem; }
+.presets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.1rem 0 0; }
+.preset { min-height: 40px; padding: 0 0.8rem; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 0.95rem; }
+.preset:hover { color: var(--ivory); }
+.preset[aria-pressed='true'] { background: rgb(217 165 80 / 0.24); color: var(--gold-bright); font-weight: 600; }
+.stepper .seg { width: 42px; padding: 0; font-size: 1.15rem; }
+.stepper .seg:disabled { opacity: 0.35; }
+.stepper input { width: 52px; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); background: rgb(0 0 0 / 0.35); color: var(--ivory); font: 600 1rem var(--body); text-align: center; }
 .house summary { padding: 0.5rem 0; color: var(--gold-bright); cursor: pointer; }
 .title-sheet .note:not(:empty) { margin-bottom: 0.7rem; }
 .links { display: flex; justify-content: center; gap: 0.8rem; margin: 0.3rem 0 -0.5rem; }

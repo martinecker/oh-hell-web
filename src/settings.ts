@@ -1,5 +1,6 @@
 import type { Difficulty } from './ai/ai';
 import type { Rules } from './engine/rules';
+import { cleanScoring, HOUSE_SCORING, type Scoring } from './engine/scoring';
 import type { DeckName } from './render/decks';
 import type { Felt } from './render/room';
 import type { Quality } from './render/stage';
@@ -19,6 +20,7 @@ export interface Settings {
   roundPattern: Rules['roundPattern'];
   /** Was `jokerTurnUp`, renamed so that the old default is not carried over from storage. */
   turnedJoker: Rules['jokerTurnUp'];
+  scoring: Scoring;
 }
 
 export const SPEEDS: Record<Settings['speed'], number> = { relaxed: 0.75, normal: 1.05, fast: 1.8 };
@@ -36,13 +38,15 @@ const DEFAULTS: Settings = {
   onlineName: '',
   roundPattern: 'up',
   turnedJoker: 'burn',
+  scoring: HOUSE_SCORING,
 };
 
 const KEY = 'oh-hell.settings';
 
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) };
+    const s = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) };
+    return { ...s, scoring: cleanScoring(s.scoring) ?? HOUSE_SCORING };
   } catch {
     return { ...DEFAULTS };
   }

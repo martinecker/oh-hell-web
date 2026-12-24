@@ -153,7 +153,7 @@ export class Director {
         const mine = this.shared ? null : event.result.bids[this.viewer] === event.result.tricks[this.viewer];
         if (mine !== null) this.sound[mine ? 'made' : 'missed']();
         this.hud.update(view);
-        if (mine) this.hud.flash('Made it!', `+${event.result.points[this.viewer]} points`);
+        if (mine) this.hud.flash('Made it!', event.result.points[this.viewer] ? `+${event.result.points[this.viewer]} points` : '');
         await clock.wait(mine ? 1.2 : 0.7);
         return;
       }

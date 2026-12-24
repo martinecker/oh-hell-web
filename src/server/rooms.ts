@@ -3,6 +3,7 @@ import { chooseAction, type Difficulty } from '../ai/ai';
 import { applyAction, createGame, IllegalAction, viewFor, type Action, type GameState, type PlayerView, type Step } from '../engine/game';
 import { randomSeed, Rng } from '../engine/rng';
 import { DEFAULT_RULES } from '../engine/rules';
+import { cleanScoring } from '../engine/scoring';
 import { NAME_LENGTH, type ClientMessage, type Refusal, type RoomInfo, type ServerMessage, type TableOptions } from '../net/protocol';
 
 /** One connection. The rooms neither know nor care what carries it. */
@@ -186,8 +187,8 @@ class Room {
   private begin(): void {
     for (const s of this.seats) if (!s.token) s.name = '';
     for (const s of this.seats) if (!s.token) s.name = this.aiName();
-    const { roundPattern, jokerTurnUp, players } = this.options;
-    this.state = createGame({ ...DEFAULT_RULES, roundPattern, jokerTurnUp }, players, randomSeed()).state;
+    const { roundPattern, jokerTurnUp, scoring, players } = this.options;
+    this.state = createGame({ ...DEFAULT_RULES, ...scoring, roundPattern, jokerTurnUp }, players, randomSeed()).state;
     this.ready.clear();
     this.announce();
     this.seats.forEach((s, i) => s.peer?.send({ t: 'sync', view: viewFor(this.state!, i) }));
@@ -376,10 +377,11 @@ function cleanName(name: unknown): string {
 function cleanOptions(o: unknown): TableOptions | null {
   if (typeof o !== 'object' || o === null) return null;
   const { players, difficulty, roundPattern, jokerTurnUp } = o as TableOptions;
+  const scoring = cleanScoring((o as TableOptions).scoring);
   const ok =
     (players === 3 || players === 4) &&
     ['easy', 'normal', 'hard'].includes(difficulty) &&
     ['up', 'upDown'].includes(roundPattern) &&
     ['burn', 'noTrump'].includes(jokerTurnUp);
-  return ok ? { players, difficulty, roundPattern, jokerTurnUp } : null;
+  return ok && scoring ? { players, difficulty, roundPattern, jokerTurnUp, scoring } : null;
 }

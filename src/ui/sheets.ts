@@ -1,4 +1,6 @@
 import { leaders, type RoundResult } from '../engine/game';
+import type { Rules } from '../engine/rules';
+import { describeScoring, presetName, scoreRound, SCORING_LIMITS, SCORING_PRESETS, type Scoring } from '../engine/scoring';
 import type { SeatConfig } from '../host/host';
 import { NAME_LENGTH, type RoomInfo } from '../net/protocol';
 import type { Settings } from '../settings';
@@ -104,6 +106,7 @@ export class Sheets {
       seats,
       skill,
       houseRules(s, on.change),
+      scoringRules(s, on.change),
       note,
       h('div', { class: 'stack' }, start, h('button', { type: 'button', class: 'secondary', onclick: on.online }, 'Play online')),
       h('div', { class: 'links' },
@@ -126,6 +129,7 @@ export class Sheets {
       field('Players', segmented('Players', [{ value: 3 as const, label: '3' }, { value: 4 as const, label: '4' }], s.players, (v) => { s.players = v; on.change(); })),
       skillField(s, on.change),
       houseRules(s, on.change),
+      scoringRules(s, on.change),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.back }, 'Back'), open),
     );
   }
@@ -137,12 +141,14 @@ export class Sheets {
     const heading = h('h2', {});
     const seats = h('div', { class: 'seats' });
     const note = h('p', { class: 'note' });
-    this.show('title-sheet', 'Invitation', heading, seats, name, note,
+    const scoring = h('p', { class: 'note' });
+    this.show('title-sheet', 'Invitation', heading, seats, scoring, name, note,
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.back }, 'No, thanks'), join));
     return (room) => {
       heading.textContent = `${room.seats[room.host]!.name || 'Somebody'} invites you to play`;
       seats.replaceChildren(...room.seats.map((seat, i) => seatRow(room, i, null, seat.kind === 'open' ? 'Open seat' : '')));
       const full = room.seats.every((seat) => seat.kind === 'human');
+      scoring.textContent = scoringNote(room);
       name.hidden = join.hidden = full;
       note.textContent = full ? 'All seats are taken.' : room.playing ? 'The game is on. You take over for one of the AI players.' : '';
     };
@@ -152,6 +158,7 @@ export class Sheets {
   lobby(link: string, on: { start: () => void; remove: (seat: number) => void; leave: () => void }): (room: RoomInfo, me: number) => void {
     const seats = h('div', { class: 'seats' });
     const note = h('p', { class: 'note' });
+    const scoring = h('p', { class: 'note' });
     const start = h('button', { type: 'button', class: 'primary', onclick: on.start }, 'Deal the cards');
     const address = h('input', { type: 'text', class: 'invite-link', readonly: true, value: link, 'aria-label': 'Invitation link', onclick: () => address.select() });
     const copy = h('button', { type: 'button', class: 'secondary', onclick: async () => {
@@ -166,11 +173,13 @@ export class Sheets {
       address,
       h('div', { class: 'row tight' }, copy, share),
       seats,
+      scoring,
       note,
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.leave }, 'Leave'), start),
     );
     return (room, me) => {
       const host = room.host === me;
+      scoring.textContent = scoringNote(room);
       seats.replaceChildren(...room.seats.map((seat, i) =>
         seatRow(room, i, me, seat.kind === 'open' ? 'Open seat' : '', host && i !== me && seat.kind === 'human' ? () => on.remove(i) : undefined)));
       const open = room.seats.filter((seat) => seat.kind === 'open').length;
@@ -218,16 +227,16 @@ export class Sheets {
     );
   }
 
-  rules(): Promise<void> {
+  rules(r: Rules): Promise<void> {
     const item = (title: string, text: string) => h('div', { class: 'rule' }, h('h3', {}, title), h('p', {}, text));
     return this.modal('', 'How to play',
       h('div', { class: 'rules' },
         item('The goal', 'Say exactly how many tricks you will take, then take exactly that many.'),
-        item('Rounds', 'The first round is one card each. Every round adds a card, up to ten. After the deal, one more card is turned up: its suit is trump. If that card is a joker, it is burned and another one is turned up.'),
+        item('Rounds', 'The first round is one card each. Every round adds a card, up to ten' + (r.roundPattern === 'upDown' ? ', and then it goes back down to one' : '') + '. After the deal, one more card is turned up: its suit is trump. If that card is a joker, ' + (r.jokerTurnUp === 'burn' ? 'it is burned and another one is turned up.' : 'there is no trump this round.')),
         item('Bidding', 'The deck always lies to the left of the dealer. The player on that side bids and leads first, and the dealer bids last. The bids may never add up to the number of tricks, so somebody always has to miss.'),
         item('Playing', 'Follow the suit that was led if you can. If you can’t, play anything. The highest trump takes the trick, or else the highest card of the led suit.'),
         item('Jokers', 'The two jokers beat everything, and you may play one at any time, even when you could follow suit. If both land in one trick, the second one wins. A joker that is led counts as trump, so everyone who has trump must play it.'),
-        item('Scoring', 'Hit your bid for 10 points plus 4 per trick. Miss by one and you score nothing. Every trick beyond that costs 5 points.'),
+        item('Scoring', describeScoring(r)),
         item('On a touch screen', 'Tap a card to lift it and tap it again to play it, or just flick it up onto the table.'),
       ),
     );
@@ -334,6 +343,67 @@ function houseRules(s: Settings, change: () => void): HTMLElement {
     field('Rounds', segmented('Rounds', [{ value: 'up' as const, label: '1 to 10' }, { value: 'upDown' as const, label: '1 to 10 to 1' }], s.roundPattern, (v) => { s.roundPattern = v; change(); })),
     field('Joker turned up', segmented('Joker turned up', [{ value: 'burn' as const, label: 'Burn it' }, { value: 'noTrump' as const, label: 'No trump' }], s.turnedJoker, (v) => { s.turnedJoker = v; change(); })),
   );
+}
+
+const scoringNote = (room: RoomInfo): string => `Scoring: ${describeScoring(room.options.scoring)}`;
+
+/** Presets for how a round is scored, and every number to change by hand. */
+function scoringRules(s: Settings, change: () => void): HTMLElement {
+  const name = h('span', {});
+  const presets = h('div', { class: 'presets', role: 'group', 'aria-label': 'Scoring presets' });
+  const example = h('p', { class: 'note' });
+  const numbers: (() => void)[] = [];
+  const set = (part: Partial<Scoring>) => {
+    s.scoring = { ...s.scoring, ...part };
+    change();
+    refresh();
+  };
+
+  const number = (key: keyof typeof SCORING_LIMITS, label: string, step = 1) => {
+    const max = SCORING_LIMITS[key];
+    const by = (d: number) => () => set({ [key]: Math.min(max, Math.max(0, s.scoring[key] + d)) });
+    const less = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: less`, onclick: by(-step) }, '−');
+    const more = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: more`, onclick: by(step) }, '+');
+    const input = h('input', {
+      type: 'text', inputmode: 'numeric', maxlength: 3, 'aria-label': label, autocomplete: 'off',
+      onfocus: () => input.select(),
+      // Half typed numbers are left alone. What does not fit is put right on leaving the field.
+      oninput: () => { if (/^\d+$/.test(input.value) && Number(input.value) <= max) set({ [key]: Number(input.value) }); },
+      onblur: () => refresh(),
+    });
+    const row = field(label, h('div', { class: 'segmented stepper' }, less, input, more));
+    numbers.push(() => {
+      const value = s.scoring[key];
+      if (document.activeElement !== input || Number(input.value) !== value) input.value = String(value);
+      less.disabled = value === 0;
+      more.disabled = value === max;
+      if (key === 'freeMisses') row.hidden = s.scoring.penaltyPerExtraMiss === 0;
+    });
+    return row;
+  };
+  const always = h('div', {});
+
+  const refresh = () => {
+    const current = presetName(s.scoring);
+    name.textContent = `Scoring: ${current ?? 'your own'}`;
+    presets.replaceChildren(...SCORING_PRESETS.map((p) =>
+      h('button', { type: 'button', class: 'preset', 'aria-pressed': String(p.name === current), onclick: () => set(p.scoring) }, p.name)));
+    always.replaceChildren(field('Tricks count after a miss', segmented('Tricks count after a miss',
+      [{ value: true, label: 'Yes' }, { value: false, label: 'No' }], s.scoring.tricksAlwaysCount, (v) => set({ tricksAlwaysCount: v }))));
+    numbers.forEach((update) => update());
+    const worth = [2, 1, 0].map((took) => `take ${took}: ${signed(scoreRound(s.scoring, 2, took))}`);
+    example.textContent = `For a bid of 2, ${worth.join(', ')}.`;
+  };
+
+  const rows = [
+    number('madeBonus', 'Making your bid'),
+    number('pointsPerTrick', 'Per trick taken'),
+    always,
+    number('penaltyPerExtraMiss', 'Lost per trick off'),
+    number('freeMisses', 'Tricks off for free'),
+  ];
+  refresh();
+  return h('details', { class: 'house' }, h('summary', {}, name), presets, example, ...rows);
 }
 
 function scoreTable(seats: readonly SeatConfig[], results: readonly RoundResult[], scores: readonly number[]): HTMLElement {
