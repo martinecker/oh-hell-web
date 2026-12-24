@@ -52,7 +52,7 @@ The house rules left these open, so they are choices. All of them live in `src/e
 | A joker is turned up | It is burned and another card is turned up (option: no trump this round) |
 | After the 10 card round | The game ends (option: go back down to 1) |
 | Can't follow suit | Play anything, no duty to trump |
-| Joker led without trump | Everyone may play anything |
+| A joker is led in a round without trump (only possible with the "no trump" option above) | There is no trump suit to follow, so everyone may play anything. In every other round a led joker counts as trump and must be followed |
 | Holding only a joker when trump is led | Never forced, a joker is always optional |
 | First dealer | Random, then clockwise. The player to the dealer's left bids and leads first. The deck lies on that side too |
 
