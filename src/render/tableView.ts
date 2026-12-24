@@ -3,7 +3,7 @@ import { isJoker, suitOf, type Card } from '../engine/cards';
 import type { PlayerView } from '../engine/game';
 import type { Play } from '../engine/rules';
 import { Card3D, type CardArt, type MoveOptions, type Pose } from './cards3d';
-import { Layout, type Insets } from './layout';
+import { Layout, MAX_ZOOM, type Insets } from './layout';
 import type { Room } from './room';
 import { Sparks } from './sparks';
 import type { Stage } from './stage';
@@ -53,6 +53,14 @@ export class TableView {
   private armed: Card3D | null = null;
   private drag: { card: Card3D; x: number; y: number; moved: boolean } | null = null;
   private flash = 0;
+  private touches = new Map<number, { x: number; y: number }>();
+  /** While two fingers are down: how far apart they were, and the zoom they started from. */
+  private pinch: { span: number; zoom: number } | null = null;
+
+  /** The camera moved, so whatever is drawn over the table has to follow. */
+  onCamera: () => void = () => {};
+  /** The player zoomed the table. */
+  onZoom: (zoom: number) => void = () => {};
 
   constructor(private stage: Stage, private room: Room, art: CardArt, private sounds: TableSounds) {
     this.layout = new Layout(stage);
@@ -95,6 +103,7 @@ export class TableView {
   }
 
   relayout(insets: Insets, players = this.players): void {
+    this.layout.hand = Math.max(1, this.hands[this.viewer]?.length ?? 10);
     this.layout.update(players, insets);
     this.room.resize(this.layout.rx, this.layout.rz);
     this.settle({ duration: 0.35 });
@@ -128,6 +137,7 @@ export class TableView {
     this.burned = view.burned.map((c) => take(c));
     for (const c of this.burned) c.pose.scale = ASHES;
     this.trump = take(view.turnUp);
+    this.layout.aim();
     this.settle({ duration: 0.6 });
     this.placeButton(0.4);
   }
@@ -141,6 +151,8 @@ export class TableView {
     this.revealed = revealed;
     this.dealer = view.dealer;
     this.layout.bidding = true;
+    this.layout.hand = view.cards;
+    this.layout.aim();
     // The deck travels round the table with the deal.
     this.liftButton();
     await Promise.all(
@@ -228,6 +240,7 @@ export class TableView {
   async play(seat: number, face: Card, trump: number | null): Promise<void> {
     if (this.layout.bidding) {
       this.layout.bidding = false;
+      this.layout.aim();
       this.settleDeck({ duration: 0.4 });
       this.placeButton(0.4);
     }
@@ -391,7 +404,35 @@ export class TableView {
     };
     const legal = (c: Card3D | null): c is Card3D => !!c && c.face !== null && !!this.playable?.has(c.face);
 
+    const span = () => {
+      const [a, b] = [...this.touches.values()];
+      return Math.hypot(a!.x - b!.x, a!.y - b!.y);
+    };
+    const zoomTo = (zoom: number) => {
+      this.layout.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
+      this.layout.aim();
+    };
+    const release = (e: PointerEvent) => {
+      this.touches.delete(e.pointerId);
+      if (!this.pinch || this.touches.size > 1) return;
+      this.pinch = null;
+      this.onZoom(this.layout.zoom!);
+    };
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (this.layout.bidding) return;
+      // A trackpad reports pinching as small steps with ctrl held.
+      zoomTo(this.layout.zoomNow * Math.exp(-Math.sign(e.deltaY) * Math.min(0.12, Math.abs(e.deltaY) * (e.ctrlKey ? 0.01 : 0.0012))));
+      this.onZoom(this.layout.zoom!);
+    }, { passive: false });
+
     el.addEventListener('pointermove', (e) => {
+      const touch = this.touches.get(e.pointerId);
+      if (touch) [touch.x, touch.y] = at(e);
+      if (this.pinch) {
+        if (touch && this.touches.size === 2) zoomTo(this.pinch.zoom * (span() / this.pinch.span));
+        return;
+      }
       if (!this.playable) return;
       const [x, y] = at(e);
       if (this.drag) {
@@ -400,7 +441,7 @@ export class TableView {
         if (Math.hypot(dx, dy) > 12) this.drag.moved = true;
         if (this.drag.moved) {
           const u = this.stage.unitsPerPixel(3.2);
-          this.drag.card.nudgeTarget.set(dx * u, -dy * u, 0.2).applyQuaternion(this.stage.camera.quaternion);
+          this.drag.card.nudgeTarget.set(dx * u, -dy * u, 0.2);
         }
         return;
       }
@@ -414,7 +455,20 @@ export class TableView {
       this.shade();
     });
     el.addEventListener('pointerdown', (e) => {
-      if (!this.playable || !e.isPrimary) return;
+      if (e.pointerType === 'touch') {
+        const [x, y] = at(e);
+        this.touches.set(e.pointerId, { x, y });
+        el.setPointerCapture(e.pointerId);
+      }
+      if (this.touches.size === 2 && !this.layout.bidding) {
+        // The first finger may have picked up a card already.
+        this.drag = null;
+        this.armed = null;
+        this.shade();
+        this.pinch = { span: Math.max(20, span()), zoom: this.layout.zoomNow };
+        return;
+      }
+      if (this.pinch || !this.playable || !e.isPrimary) return;
       const [x, y] = at(e);
       const card = this.pick(x, y);
       if (!legal(card)) {
@@ -445,8 +499,14 @@ export class TableView {
       }
       this.shade();
     };
-    el.addEventListener('pointerup', (e) => finish(e, false));
-    el.addEventListener('pointercancel', (e) => finish(e, true));
+    el.addEventListener('pointerup', (e) => {
+      release(e);
+      finish(e, false);
+    });
+    el.addEventListener('pointercancel', (e) => {
+      release(e);
+      finish(e, true);
+    });
     el.addEventListener('pointerleave', () => {
       if (this.drag || !this.hovered) return;
       this.hovered = null;
@@ -479,6 +539,7 @@ export class TableView {
 
   /** Cards up in the hand must not throw shadows on the table, and stay readable in any light. */
   private inHand(c: Card3D, yes: boolean): void {
+    c.holdTo(yes ? this.stage.camera : null);
     c.mesh.castShadow = !yes;
     c.litTarget = yes ? 0.52 : 0;
   }
@@ -486,6 +547,11 @@ export class TableView {
   private settleHand(seat: number, options: MoveOptions): Promise<unknown> {
     const hand = this.hands[seat]!;
     const mine = seat === this.viewer;
+    // An empty hand is about to be dealt again, no reason to move.
+    if (mine && hand.length && hand.length !== this.layout.hand) {
+      this.layout.hand = hand.length;
+      this.layout.aim();
+    }
     const slots = mine ? this.layout.handSlots(Math.max(1, hand.length)) : [];
     return Promise.all(
       hand.map((c, i) => {
@@ -544,6 +610,7 @@ export class TableView {
   }
 
   private tick(dt: number): void {
+    if (this.layout.glide(dt)) this.onCamera();
     for (const c of this.cards) c.update(dt);
     this.sparks.update(dt * Math.min(2, this.stage.clock.speed));
     this.flash = Math.max(0, this.flash - dt * 1.5);

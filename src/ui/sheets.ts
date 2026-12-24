@@ -248,7 +248,7 @@ export class Sheets {
           + `If both land in one trick, the ${r.jokerDuel === 'second' ? 'second' : 'first'} one wins. `
           + (r.jokerLead === 'trump' ? 'A joker that is led counts as trump, so everyone who has trump must play it.' : 'After a joker is led, everyone may play anything.')),
         item('Scoring', describeScoring(r)),
-        item('On a touch screen', 'Tap a card to lift it and tap it again to play it, or just flick it up onto the table.'),
+        item('On a touch screen', 'Tap a card to lift it and tap it again to play it, or just flick it up onto the table. Pinch with two fingers to bring the played cards closer or to see the whole table.'),
       ),
     );
   }

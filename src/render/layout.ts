@@ -23,6 +23,9 @@ export interface HandSlot {
   angle: number;
 }
 
+/** How far pinching can bring the played cards closer. */
+export const MAX_ZOOM = 2.4;
+
 const lerp = THREE.MathUtils.lerp;
 
 /**
@@ -35,6 +38,12 @@ export class Layout {
   rz = 4;
   /** The bid panel covers part of the table, and the deck has to stay clear of it. */
   bidding = false;
+  /** How many cards the viewer holds. A short hand leaves more room for the table. */
+  hand = 10;
+  /** How much closer than the whole table, or null to pick what suits the screen. */
+  zoom: number | null = null;
+  private view = { dist: 12, z: 0 };
+  private goal = { dist: 12, z: 0 };
   /** 0 = tall phone, 1 = wide screen. */
   private wide = 1;
   private players = 4;
@@ -49,12 +58,14 @@ export class Layout {
     this.wide = THREE.MathUtils.smoothstep(width / height, 0.62, 1.45);
     this.rx = lerp(2.75, 4.9, this.wide);
     this.rz = lerp(4.3, 3.5, this.wide);
-    this.aimCamera();
+    this.aim();
+    this.view = { ...this.goal };
+    this.place(this.view);
   }
 
   /** Top edge of the player's hand in CSS pixels. */
   get handTop(): number {
-    const slots = this.handSlots(10);
+    const slots = this.handSlots(Math.max(1, this.hand));
     return Math.min(...slots.map((s) => s.y - s.h / 2));
   }
 
@@ -88,20 +99,21 @@ export class Layout {
     return slots;
   }
 
+  /** In front of the camera, and relative to it: the hand stays put when the camera moves. */
   handPose(slot: HandSlot, i: number, faceUp: boolean): Pose {
-    const { camera, width, height } = this.stage;
+    const { width, height } = this.stage;
     const d = HAND_DISTANCE - i * 0.012;
     const u = this.stage.unitsPerPixel(d);
-    const position = new THREE.Vector3((slot.x - width / 2) * u, (height / 2 - slot.y) * u, -d).applyMatrix4(camera.matrixWorld);
-    const quaternion = camera.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(Z, slot.angle));
+    const position = new THREE.Vector3((slot.x - width / 2) * u, (height / 2 - slot.y) * u, -d);
+    const quaternion = new THREE.Quaternion().setFromAxisAngle(Z, slot.angle);
     if (!faceUp) quaternion.multiply(HALF_TURN);
     return { position, quaternion, scale: slot.w * u };
   }
 
-  /** World offset that raises a hand card by `px` pixels, optionally in front of its neighbours. */
+  /** Offset that raises a hand card by `px` pixels, optionally in front of its neighbours. */
   handLift(px: number, front: boolean): THREE.Vector3 {
     const u = this.stage.unitsPerPixel(HAND_DISTANCE);
-    return new THREE.Vector3(0, px * u, front ? 0.16 : 0).applyQuaternion(this.stage.camera.quaternion);
+    return new THREE.Vector3(0, px * u, front ? 0.16 : 0);
   }
 
   /** Where a seat holds its cards. */
@@ -206,13 +218,63 @@ export class Layout {
     return p;
   }
 
+  /** Eases the camera towards where it should be. False once it has arrived. */
+  glide(dt: number): boolean {
+    const { view, goal } = this;
+    const [dd, dz] = [goal.dist - view.dist, goal.z - view.z];
+    if (dd === 0 && dz === 0) return false;
+    const k = Math.abs(dd) + Math.abs(dz) < 0.004 ? 1 : 1 - Math.exp(-dt * 7);
+    view.dist += dd * k;
+    view.z += dz * k;
+    this.place(view);
+    return true;
+  }
+
+  /** Works out where the camera belongs. It gets there with `glide`. */
+  aim(): void {
+    const whole = this.wholeTable();
+    this.goal = this.bidding ? whole : this.closer(whole);
+    this.place(this.view);
+  }
+
+  /** The zoom in use, for pinching to start from. */
+  get zoomNow(): number {
+    const whole = this.wholeTable();
+    const { dist } = this.closer(whole);
+    this.place(this.view);
+    return whole.dist / dist;
+  }
+
+  private place({ dist, z }: { dist: number; z: number }): void {
+    const { camera } = this.stage;
+    const pitch = this.pitch;
+    camera.position.set(0, Math.sin(pitch) * dist, Math.cos(pitch) * dist + z);
+    camera.lookAt(0, 0, z);
+    camera.updateMatrixWorld();
+  }
+
+  private get pitch(): number {
+    return THREE.MathUtils.degToRad(lerp(63, 52, this.wide));
+  }
+
+  /** Finds the z to look at that shows `point` at height `y` on the screen. */
+  private lookFor(dist: number, point: THREE.Vector3, y: number): number {
+    let lo = -10;
+    let hi = 10;
+    for (let i = 0; i < 18; i++) {
+      const z = (lo + hi) / 2;
+      this.place({ dist, z });
+      if (this.stage.toScreen(point).y > y) lo = z; // looking nearer moves the table up
+      else hi = z;
+    }
+    return (lo + hi) / 2;
+  }
+
   /** Stands the camera back until the table fits between the top bar and the hand. */
-  private aimCamera(): void {
+  private wholeTable(): { dist: number; z: number } {
     const { camera, width, height } = this.stage;
     camera.fov = lerp(40, 32, this.wide);
     camera.updateProjectionMatrix();
-    const pitch = THREE.MathUtils.degToRad(lerp(63, 52, this.wide));
-    const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
     // On a wide screen the bar only fills the corners, so the far seat may sit between them.
     const topPx = lerp(this.insets.top + 58, this.insets.top - 48 + 12 + height * 0.09, this.wide);
     const bottomPx = this.handTop - 6;
@@ -220,24 +282,35 @@ export class Layout {
     const near = new THREE.Vector3(0, 0, this.trickZ + 1.5);
     const side = new THREE.Vector3(this.rx * 0.9, 0.4, this.seat(1).z);
     const margin = lerp(34, 90, this.wide);
-    const target = new THREE.Vector3();
-    const place = (dist: number, z: number) => {
-      target.set(0, 0, z);
-      camera.position.copy(dir).multiplyScalar(dist).add(target);
-      camera.lookAt(target);
-      camera.updateMatrixWorld();
-    };
-    for (let dist = 7; dist < 40; dist += 0.25) {
-      let lo = -10;
-      let hi = 10;
-      for (let i = 0; i < 18; i++) {
-        const z = (lo + hi) / 2;
-        place(dist, z);
-        if (this.stage.toScreen(far).y > topPx) lo = z; // looking nearer moves the table up
-        else hi = z;
-      }
+    let z = 0;
+    let dist = 7;
+    for (; dist < 40; dist += 0.25) {
+      z = this.lookFor(dist, far, topPx);
       if (this.stage.toScreen(near).y <= bottomPx && this.stage.toScreen(side).x <= width - margin) break;
     }
+    return { dist, z };
+  }
+
+  /** Goes up to the trick. The other players' cards move towards the edges, their name plates stay on the screen. */
+  private closer(whole: { dist: number; z: number }): { dist: number; z: number } {
+    const { width } = this.stage;
+    const middle = new THREE.Vector3(0, 0, this.trickZ);
+    this.place(whole);
+    const from = this.stage.toScreen(middle);
+    const unit = this.stage.toScreen(new THREE.Vector3(1, 0, this.trickZ)).x - from.x;
+    // The far player's plate stays above the trick, and the prompt below it.
+    // On a phone lying on its side that plate fits between the corners of the top bar, and the prompt moves to a corner.
+    const flat = this.stage.height < 480 && this.wide > 0.9;
+    const top = this.insets.top + (this.players === 4 ? 52 : 14) - (flat ? 44 : 0);
+    const bottom = flat ? this.handTop - 6 : this.handTop - this.handSlots(1)[0]!.h * 0.2 - 44;
+    const fits = Math.min((width - 12) / (this.players === 4 ? 3.3 : 3.1), (bottom - top) / (this.players === 4 ? 2.95 : 2.55)) / unit;
+    // Small screens start out close enough to read the cards, large ones with the whole table.
+    const small = Math.min(this.stage.width, this.stage.height) < 600;
+    const wanted = this.zoom ?? (small ? Math.min(fits, 88 / unit) : 1);
+    const zoom = THREE.MathUtils.clamp(wanted, 1, Math.max(1, Math.min(MAX_ZOOM, fits)));
+    const dist = whole.dist / zoom;
+    const t = Math.min(1, (zoom - 1) / 0.25);
+    return { dist, z: this.lookFor(dist, middle, lerp(from.y, (top + bottom) / 2, t)) };
   }
 }
 

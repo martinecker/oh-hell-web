@@ -10,6 +10,8 @@ export interface Settings {
   deck: DeckName;
   felt: Felt;
   quality: Quality | 'auto';
+  /** How close the table was pinched, null for what suits the screen. */
+  zoom: number | null;
   players: 3 | 4;
   names: string[];
   humans: boolean[];
@@ -27,6 +29,7 @@ const DEFAULTS: Settings = {
   deck: 'deco',
   felt: 'emerald',
   quality: 'auto',
+  zoom: null,
   players: 4,
   names: ['You', 'Lilith', 'Mephisto', 'Azazel'],
   humans: [true, false, false, false],

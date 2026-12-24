@@ -83,27 +83,38 @@ export class Hud {
   }
 
   /** `at` gives the middle of a plate in CSS pixels, or null for the viewer's own. */
-  position(viewer: number, at: (seat: number) => { x: number; y: number }, handTop: number, lift: number): void {
-    // Plates glide when seats change places, but their first position is not a move.
-    this.root.classList.toggle('still', !this.placed);
+  position(viewer: number, at: (seat: number) => { x: number; y: number }, handTop: number, lift: number, moving = false): void {
+    // Plates glide when seats change places, but not to their first position, and not when they follow the camera.
+    this.root.classList.toggle('still', !this.placed || moving);
     this.placed = true;
     this.spots = this.plates.map((p, seat) => {
       p.root.classList.toggle('me', seat === viewer);
       return seat === viewer ? null : at(seat);
     });
-    this.placePlates();
     this.root.style.setProperty('--hand-top', `${Math.round(handTop)}px`);
     this.root.style.setProperty('--lift', `${Math.round(lift)}px`);
+    this.placePlates();
   }
 
-  /** Keeps every plate inside the screen, so it has to run again when their text changes width. */
+  /** Keeps every plate on the screen and clear of the bid panel. Has to run again when their text changes width. */
   private placePlates(): void {
+    const top = this.bar.offsetHeight + 34;
+    const panel = this.bidPanel.hidden ? null : { side: this.bidPanel.offsetWidth / 2, top: this.bidPanel.offsetTop };
+    // On a very short screen the plates end up in one row above the panel, and have to share it.
+    const tight = !!panel && innerWidth < 600 && this.plates.length === 4 && panel.top - top < 76;
+    this.root.classList.toggle('tight', tight);
     const widths = this.plates.map((p) => p.root.offsetWidth);
     this.plates.forEach((p, seat) => {
       const spot = this.spots[seat];
       const half = widths[seat]! / 2 + 6;
+      const wish = !spot ? 0 : tight && Math.abs(spot.x - innerWidth / 2) > 20 ? (spot.x < innerWidth / 2 ? 0 : innerWidth) : spot.x;
+      const x = Math.min(innerWidth - half, Math.max(half, wish));
+      // The plate across the table goes above the other two when all three are pushed up by the panel.
+      const farSide = innerWidth < 600 && !tight && this.plates.length === 4 && !!spot && Math.abs(spot.x - innerWidth / 2) <= 20;
+      const besidePanel = !panel || Math.abs(x - innerWidth / 2) - half >= panel.side;
+      const y = spot ? Math.max(Math.abs(x - innerWidth / 2) < innerWidth * 0.2 && innerWidth > 700 ? 30 : top, besidePanel ? spot.y : Math.min(spot.y, panel.top - 28 - (farSide ? 46 : 0))) : 0;
       p.root.style.transform = spot
-        ? `translate(${Math.min(innerWidth - half, Math.max(half, spot.x)).toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -50%)`
+        ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`
         : '';
     });
   }
@@ -179,11 +190,10 @@ export class Hud {
       addEventListener('keydown', onKey);
       this.cancelBid = () => removeEventListener('keydown', onKey);
       this.bidPanel.replaceChildren(
-        h('h2', {}, 'Your bid'),
-        h('p', {}, view.forbiddenBid !== null
+        h('div', { class: 'bid-head' }, h('h2', {}, 'Your bid'), h('div', { class: 'bid-trump' }, 'Trump ', suitTag(view.trump)), h('p', {}, view.forbiddenBid !== null
           ? `You bid last. Not ${view.forbiddenBid}: bids can't total ${view.cards}.`
           : first ? `${view.cards === 1 ? '1 trick is' : `${view.cards} tricks are`} up for grabs. You bid first.`
-          : `The others have bid ${sum} of ${view.cards} so far.`),
+          : `The others have bid ${sum} of ${view.cards} so far.`)),
         h('div', { class: 'bid-grid' },
           ...Array.from({ length: view.cards + 1 }, (_, n) =>
             h('button', { type: 'button', class: 'bid', disabled: n === view.forbiddenBid, 'aria-label': `Bid ${n}`, onclick: () => pick(n) }, String(n)),
@@ -191,6 +201,8 @@ export class Hud {
         ),
       );
       this.bidPanel.hidden = false;
+      this.banner.classList.remove('on');
+      this.placePlates();
     });
   }
 
@@ -200,6 +212,7 @@ export class Hud {
     this.cancelBid();
     this.cancelBid = () => {};
     this.bidPanel.hidden = true;
+    if (this.placed) this.placePlates();
   }
 }
 

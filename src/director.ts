@@ -62,9 +62,9 @@ export class Director {
   }
 
   /** Puts the name plates where the table currently is. */
-  reposition(): void {
+  reposition(moving = false): void {
     const { layout } = this.table;
-    this.hud.position(this.viewer, (s) => this.table.plate(s), layout.handTop, layout.handSlots(1)[0]!.h * 0.2);
+    this.hud.position(this.viewer, (s) => this.table.plate(s), layout.handTop, layout.handSlots(1)[0]!.h * 0.2, moving);
   }
 
   private async pump(): Promise<void> {
@@ -126,7 +126,8 @@ export class Director {
           event.trump === null ? 'No trump' : `${SUIT_NAMES[event.trump]} are trump`,
           isJoker(event.turnUp) ? 'A joker was turned up' : event.burned.length > 1 ? 'Both jokers were burned' : event.burned.length ? 'A joker was burned' : '',
         );
-        await clock.wait(0.5);
+        // The bid panel takes the place of the message, so give whoever bids first time to read it.
+        await clock.wait(this.host.localSeats.includes(view.turn) ? 1.3 : 0.5);
         return;
       }
       case 'bid':

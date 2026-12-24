@@ -70,6 +70,12 @@ async function boot(): Promise<void> {
     director?.reposition();
   };
   stage.onResize = relayout;
+  table.layout.zoom = settings.zoom;
+  table.onCamera = () => director?.reposition(true);
+  table.onZoom = (zoom) => {
+    settings.zoom = zoom;
+    saveSettings(settings);
+  };
 
   const applySettings = () => {
     sound.enabled = settings.sound;

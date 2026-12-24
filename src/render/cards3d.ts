@@ -219,6 +219,8 @@ export class Card3D {
   zoomTarget = 1;
 
   private motion: { cancel(): void } | null = null;
+  /** Set while the card is held up in front of the camera: its pose is then in camera space. */
+  private holder: THREE.Object3D | null = null;
 
   constructor(private art: CardArt, private clock: Clock) {
     this.mesh = new THREE.Mesh(art.blank, art.material);
@@ -236,6 +238,28 @@ export class Card3D {
   setFace(face: number | null): void {
     this.face = face;
     this.mesh.geometry = face === null ? this.art.blank : this.art.geometries[face]!;
+  }
+
+  /** Changes what the pose is relative to, without a visible jump. Follow it with a move. */
+  holdTo(holder: THREE.Object3D | null): void {
+    if (holder === this.holder) return;
+    this.motion?.cancel();
+    this.motion = null;
+    const turn = new THREE.Quaternion();
+    const { position, quaternion } = this.pose;
+    if (this.holder) {
+      this.holder.getWorldQuaternion(turn);
+      position.applyMatrix4(this.holder.matrixWorld);
+      for (const v of [this.nudge, this.nudgeTarget]) v.applyQuaternion(turn);
+      quaternion.premultiply(turn);
+    }
+    if (holder) {
+      holder.getWorldQuaternion(turn).invert();
+      position.applyMatrix4(holder.matrixWorld.clone().invert());
+      for (const v of [this.nudge, this.nudgeTarget]) v.applyQuaternion(turn);
+      quaternion.premultiply(turn);
+    }
+    this.holder = holder;
   }
 
   snap(to: Pose): void {
@@ -278,6 +302,10 @@ export class Card3D {
     this.halo.visible = this.glow > 0.01;
     this.mesh.position.copy(this.pose.position).add(this.nudge);
     this.mesh.quaternion.copy(this.pose.quaternion);
+    if (this.holder) {
+      this.mesh.position.applyMatrix4(this.holder.matrixWorld);
+      this.mesh.quaternion.premultiply(this.holder.quaternion);
+    }
     this.mesh.scale.setScalar(this.pose.scale * this.zoom);
   }
 }
