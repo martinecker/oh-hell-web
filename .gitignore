@@ -5,3 +5,4 @@ dist
 shots
 dist-server
 .env
+*.tar.gz

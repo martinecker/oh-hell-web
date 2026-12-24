@@ -1,0 +1,20 @@
+# Oh Hell for the home network only: http://<address of the Pi>:8777
+# Same project and volume as compose.yaml, so games survive the move to the internet later.
+name: oh-hell
+
+services:
+  game:
+    build: ..
+    restart: unless-stopped
+    ports: ["8777:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    volumes:
+      - games:/data
+
+volumes:
+  games:
