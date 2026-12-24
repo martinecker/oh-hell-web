@@ -204,7 +204,7 @@ export class Director {
       if (!this.stopped) this.host.submit({ type: 'bid', seat, bid });
       return;
     }
-    const led = ledSuit(mine.trick, mine.trump);
+    const led = ledSuit(mine.trick, mine.trump, mine.rules);
     const mustFollow = mine.legal.length < mine.hand.length;
     this.hud.say(!mine.trick.length ? 'Your lead' : mustFollow && led !== null ? `Your turn, follow ${SUIT_NAMES[led].toLowerCase()}` : 'Your turn, play any card');
     this.table.choose(mine.legal, (card) => {

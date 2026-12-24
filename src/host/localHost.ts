@@ -1,7 +1,7 @@
 import { Brain } from '../ai/brain';
 import { applyAction, createGame, viewFor, type Action, type GameState, type Step } from '../engine/game';
 import { randomSeed } from '../engine/rng';
-import type { Rules } from '../engine/rules';
+import { DEFAULT_RULES, type Rules } from '../engine/rules';
 import type { GameHost, SeatConfig, Update } from './host';
 
 export interface SavedGame {
@@ -95,7 +95,9 @@ export function loadSavedGame(): SavedGame | null {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as SavedGame | null;
     if (saved?.version !== 1) return null;
-    saved.state.burned ??= []; // games saved before jokers could be burned
+    // Games saved before a rule became a choice were played by the default.
+    saved.state.burned ??= [];
+    saved.state.rules = { ...DEFAULT_RULES, ...saved.state.rules };
     return saved;
   } catch {
     return null;

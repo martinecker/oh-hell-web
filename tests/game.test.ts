@@ -3,7 +3,7 @@ import { chooseAction, sampleHands, type Difficulty } from '../src/ai/ai';
 import { isJoker, JOKER_A } from '../src/engine/cards';
 import { applyAction, createGame, IllegalAction, viewFor, type GameState } from '../src/engine/game';
 import { Rng } from '../src/engine/rng';
-import { DEFAULT_RULES, legalCards } from '../src/engine/rules';
+import { DEFAULT_RULES, legalCards, roundSizes, type Rules } from '../src/engine/rules';
 
 function playOut(players: number, seed: number, levels: Difficulty[], rules = DEFAULT_RULES): GameState {
   const rng = new Rng(seed ^ 0x5bd1e995);
@@ -11,7 +11,7 @@ function playOut(players: number, seed: number, levels: Difficulty[], rules = DE
   while (state.phase !== 'gameOver') {
     if (state.phase === 'roundOver') {
       const { bids, tricks, cards } = state.results.at(-1)!;
-      expect(bids.reduce((a, b) => a + b)).not.toBe(cards);
+      if (rules.screwTheDealer) expect(bids.reduce((a, b) => a + b)).not.toBe(cards);
       expect(tricks.reduce((a, b) => a + b)).toBe(cards);
       state = applyAction(state, { type: 'nextRound' }).state;
     } else {
@@ -28,6 +28,33 @@ describe('a full game', () => {
       expect(end.results).toHaveLength(10);
       const sums = end.scores.map((_, i) => end.results.reduce((t, r) => t + r.points[i]!, 0));
       expect(sums).toEqual(end.scores);
+    }
+  });
+
+  it('works with every combination of rules', () => {
+    let seed = 100;
+    for (const players of [3, 4])
+      for (const roundPattern of ['up', 'down', 'upDown', 'downUp'] as const)
+        for (const screwTheDealer of [true, false])
+          for (const jokers of [true, false])
+            for (const jokerTurnUp of ['burn', 'noTrump'] as const)
+              for (const jokerDuel of ['second', 'first'] as const)
+                for (const jokerLead of ['trump', 'anything'] as const) {
+                  const rules: Rules = { ...DEFAULT_RULES, maxCards: 3 + (seed % 8), roundPattern, screwTheDealer, jokers, jokerTurnUp, jokerDuel, jokerLead };
+                  const end = playOut(players, seed++, Array(players).fill('easy'), rules);
+                  expect(end.results.map((r) => r.cards)).toEqual(roundSizes(rules));
+                }
+    // The better AI guesses hidden cards, so it has to know the deck too.
+    for (const own of [{ jokers: false }, { jokerDuel: 'first' as const, jokerLead: 'anything' as const }, { screwTheDealer: false, roundPattern: 'down' as const }]) {
+      expect(playOut(4, seed++, Array(4).fill('normal'), { ...DEFAULT_RULES, ...own, maxCards: 8 }).results).toHaveLength(8);
+    }
+  });
+
+  it('deals no jokers when there are none', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const { state } = createGame({ ...DEFAULT_RULES, jokers: false, roundPattern: 'down' }, 4, seed);
+      expect([...state.hands.flat(), state.turnUp].some(isJoker)).toBe(false);
+      expect(sampleHands(viewFor(state, 0), new Rng(seed)).flat().some(isJoker)).toBe(false);
     }
   });
 
@@ -117,6 +144,6 @@ describe('the AI', () => {
   }, 120_000);
 
   it('only ever offers legal cards, joker included', () => {
-    expect(legalCards([JOKER_A], [{ seat: 0, card: 0 }], null)).toEqual([JOKER_A]);
+    expect(legalCards([JOKER_A], [{ seat: 0, card: 0 }], null, DEFAULT_RULES)).toEqual([JOKER_A]);
   });
 });

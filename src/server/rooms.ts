@@ -2,8 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chooseAction, type Difficulty } from '../ai/ai';
 import { applyAction, createGame, IllegalAction, viewFor, type Action, type GameState, type PlayerView, type Step } from '../engine/game';
 import { randomSeed, Rng } from '../engine/rng';
-import { DEFAULT_RULES } from '../engine/rules';
-import { cleanScoring } from '../engine/scoring';
+import { cleanRules } from '../engine/rules';
 import { NAME_LENGTH, type ClientMessage, type Refusal, type RoomInfo, type ServerMessage, type TableOptions } from '../net/protocol';
 
 /** One connection. The rooms neither know nor care what carries it. */
@@ -187,8 +186,7 @@ class Room {
   private begin(): void {
     for (const s of this.seats) if (!s.token) s.name = '';
     for (const s of this.seats) if (!s.token) s.name = this.aiName();
-    const { roundPattern, jokerTurnUp, scoring, players } = this.options;
-    this.state = createGame({ ...DEFAULT_RULES, ...scoring, roundPattern, jokerTurnUp }, players, randomSeed()).state;
+    this.state = createGame(this.options.rules, this.options.players, randomSeed()).state;
     this.ready.clear();
     this.announce();
     this.seats.forEach((s, i) => s.peer?.send({ t: 'sync', view: viewFor(this.state!, i) }));
@@ -277,7 +275,8 @@ export class Rooms {
   }
 
   load(saved: SavedRoom[]): void {
-    for (const s of saved) this.rooms.set(s.code, new Room(s.options, this.think, this.changed, s));
+    // Games saved by a version with other rules cannot go on.
+    for (const s of saved) if (cleanOptions(s.options)) this.rooms.set(s.code, new Room(s.options, this.think, this.changed, s));
     this.sweep();
   }
 
@@ -376,12 +375,8 @@ function cleanName(name: unknown): string {
 
 function cleanOptions(o: unknown): TableOptions | null {
   if (typeof o !== 'object' || o === null) return null;
-  const { players, difficulty, roundPattern, jokerTurnUp } = o as TableOptions;
-  const scoring = cleanScoring((o as TableOptions).scoring);
-  const ok =
-    (players === 3 || players === 4) &&
-    ['easy', 'normal', 'hard'].includes(difficulty) &&
-    ['up', 'upDown'].includes(roundPattern) &&
-    ['burn', 'noTrump'].includes(jokerTurnUp);
-  return ok && scoring ? { players, difficulty, roundPattern, jokerTurnUp, scoring } : null;
+  const { players, difficulty } = o as TableOptions;
+  const rules = cleanRules((o as TableOptions).rules);
+  const ok = (players === 3 || players === 4) && ['easy', 'normal', 'hard'].includes(difficulty);
+  return ok && rules ? { players, difficulty, rules } : null;
 }

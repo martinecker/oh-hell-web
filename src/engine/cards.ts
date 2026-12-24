@@ -38,7 +38,7 @@ export function cardLabel(c: Card): string {
   return isJoker(c) ? 'Joker' : `${RANK_LABELS[rankOf(c)]}${SUIT_SYMBOLS[suitOf(c)]}`;
 }
 
-export const fullDeck = (): Card[] => Array.from({ length: DECK_SIZE }, (_, i) => i);
+export const fullDeck = (jokers = true): Card[] => Array.from({ length: jokers ? DECK_SIZE : JOKER_A }, (_, i) => i);
 
 /** Hand order: suits grouped with colours alternating, trump on the right, jokers last. */
 export function sortHand(hand: readonly Card[], trump: Suit | null): Card[] {

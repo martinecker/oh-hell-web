@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLUBS, DIAMONDS, HEARTS, JOKER_A, JOKER_B, makeCard, SPADES, type Suit } from '../src/engine/cards';
-import { DEFAULT_RULES as R, forbiddenBid, legalCards, roundSizes, winningIndex } from '../src/engine/rules';
+import { DEFAULT_RULES as R, forbiddenBid, cleanRules, describeChanges, isHouseRules, legalCards, roundSizes, winningIndex } from '../src/engine/rules';
 import { cleanScoring, describeScoring, HOUSE_SCORING, presetName, SCORING_PRESETS, scoreRound } from '../src/engine/scoring';
 
 const c = (s: Suit, label: string) =>
@@ -36,44 +36,46 @@ describe('rounds', () => {
   it('goes from 1 to 10 cards, and back down only if asked', () => {
     expect(roundSizes(R)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(roundSizes({ ...R, roundPattern: 'upDown' })).toHaveLength(19);
+    expect(roundSizes({ ...R, roundPattern: 'down', maxCards: 4 })).toEqual([4, 3, 2, 1]);
+    expect(roundSizes({ ...R, roundPattern: 'downUp', maxCards: 3 })).toEqual([3, 2, 1, 2, 3]);
   });
 });
 
 describe('following suit', () => {
   const hand = [c(CLUBS, '4'), c(HEARTS, '9'), JOKER_A];
   it('forces the led suit but always allows a joker', () => {
-    expect(legalCards(hand, trick(c(HEARTS, '2')), SPADES)).toEqual([c(HEARTS, '9'), JOKER_A]);
+    expect(legalCards(hand, trick(c(HEARTS, '2')), SPADES, R)).toEqual([c(HEARTS, '9'), JOKER_A]);
   });
   it('allows anything when void', () => {
-    expect(legalCards(hand, trick(c(DIAMONDS, '2')), HEARTS)).toEqual(hand);
+    expect(legalCards(hand, trick(c(DIAMONDS, '2')), HEARTS, R)).toEqual(hand);
   });
   it('asks for trump when a joker is led', () => {
-    expect(legalCards(hand, trick(JOKER_B), CLUBS)).toEqual([c(CLUBS, '4'), JOKER_A]);
-    expect(legalCards(hand, trick(JOKER_B), SPADES)).toEqual(hand);
+    expect(legalCards(hand, trick(JOKER_B), CLUBS, R)).toEqual([c(CLUBS, '4'), JOKER_A]);
+    expect(legalCards(hand, trick(JOKER_B), SPADES, R)).toEqual(hand);
   });
   it('does not make a joker holder follow a trump lead with it', () => {
     const h = [c(CLUBS, '4'), JOKER_A];
-    expect(legalCards(h, trick(c(SPADES, '2')), SPADES)).toEqual(h);
+    expect(legalCards(h, trick(c(SPADES, '2')), SPADES, R)).toEqual(h);
   });
   it('asks for nothing when a joker is led without trump', () => {
-    expect(legalCards(hand, trick(JOKER_B), null)).toEqual(hand);
+    expect(legalCards(hand, trick(JOKER_B), null, R)).toEqual(hand);
   });
 });
 
 describe('winning a trick', () => {
   it('goes to the highest card of the led suit', () => {
-    expect(winningIndex(trick(c(CLUBS, '9'), c(DIAMONDS, 'A'), c(CLUBS, 'K')), SPADES)).toBe(2);
+    expect(winningIndex(trick(c(CLUBS, '9'), c(DIAMONDS, 'A'), c(CLUBS, 'K')), SPADES, R)).toBe(2);
   });
   it('goes to the highest trump', () => {
-    expect(winningIndex(trick(c(CLUBS, 'A'), c(SPADES, '2'), c(SPADES, '3')), SPADES)).toBe(2);
+    expect(winningIndex(trick(c(CLUBS, 'A'), c(SPADES, '2'), c(SPADES, '3')), SPADES, R)).toBe(2);
   });
   it('goes to a joker over the ace of trump, before or after it', () => {
-    expect(winningIndex(trick(c(SPADES, 'A'), JOKER_A, c(SPADES, 'K')), SPADES)).toBe(1);
-    expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), c(SPADES, 'K')), SPADES)).toBe(0);
+    expect(winningIndex(trick(c(SPADES, 'A'), JOKER_A, c(SPADES, 'K')), SPADES, R)).toBe(1);
+    expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), c(SPADES, 'K')), SPADES, R)).toBe(0);
   });
   it('goes to the second joker, whichever one it is', () => {
-    expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), JOKER_B), SPADES)).toBe(2);
-    expect(winningIndex(trick(JOKER_B, JOKER_A, c(SPADES, 'A')), SPADES)).toBe(1);
+    expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), JOKER_B), SPADES, R)).toBe(2);
+    expect(winningIndex(trick(JOKER_B, JOKER_A, c(SPADES, 'A')), SPADES, R)).toBe(1);
   });
 });
 
@@ -100,5 +102,33 @@ describe('scoring variants', () => {
   it('survive storage only when they make sense', () => {
     expect(cleanScoring({ ...HOUSE_SCORING, extra: 1 })).toEqual(HOUSE_SCORING);
     for (const bad of [null, 5, {}, { ...HOUSE_SCORING, madeBonus: '10' }, { ...HOUSE_SCORING, madeBonus: 101 }]) expect(cleanScoring(bad)).toBeNull();
+  });
+});
+
+describe('joker variants', () => {
+  it('let the first joker win', () => {
+    const rules = { ...R, jokerDuel: 'first' as const };
+    expect(winningIndex(trick(JOKER_A, c(SPADES, 'A'), JOKER_B), SPADES, rules)).toBe(0);
+    expect(winningIndex(trick(c(SPADES, 'A'), JOKER_B, JOKER_A), SPADES, rules)).toBe(1);
+  });
+  it('let anything follow a led joker', () => {
+    const hand = [c(CLUBS, '4'), c(HEARTS, '9')];
+    expect(legalCards(hand, trick(JOKER_B), CLUBS, { ...R, jokerLead: 'anything' })).toEqual(hand);
+    expect(legalCards(hand, trick(c(CLUBS, '2')), CLUBS, { ...R, jokerLead: 'anything' })).toEqual([c(CLUBS, '4')]);
+  });
+});
+
+describe('checking rules', () => {
+  it('accepts the house rules and refuses nonsense', () => {
+    expect(cleanRules(JSON.parse(JSON.stringify(R)))).toEqual(R);
+    for (const bad of [{ maxCards: 11 }, { maxCards: 2 }, { maxCards: 5.5 }, { roundPattern: 'x' }, { jokers: 1 }, { jokerDuel: null }, { jokerLead: 'all' }, { screwTheDealer: 'no' }, { madeBonus: -1 }]) {
+      expect(cleanRules({ ...R, ...bad })).toBeNull();
+    }
+    expect(cleanRules({ ...R, minCards: 99 })!.minCards).toBe(1);
+  });
+  it('knows what differs from the house rules', () => {
+    expect(isHouseRules({ ...R, madeBonus: 20 })).toBe(true);
+    for (const own of [{ maxCards: 7 }, { roundPattern: 'down' as const }, { screwTheDealer: false }, { jokers: false }, { jokerDuel: 'first' as const }]) expect(isHouseRules({ ...R, ...own })).toBe(false);
+    expect(describeChanges({ ...R, jokers: false, jokerDuel: 'first' })).toEqual(['No jokers.']);
   });
 });

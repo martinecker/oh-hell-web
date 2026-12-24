@@ -1,6 +1,5 @@
 import type { Difficulty } from './ai/ai';
-import type { Rules } from './engine/rules';
-import { cleanScoring, HOUSE_SCORING, type Scoring } from './engine/scoring';
+import { cleanRules, DEFAULT_RULES, type Rules } from './engine/rules';
 import type { DeckName } from './render/decks';
 import type { Felt } from './render/room';
 import type { Quality } from './render/stage';
@@ -17,10 +16,7 @@ export interface Settings {
   difficulty: Difficulty;
   /** The name others see at an online table. */
   onlineName: string;
-  roundPattern: Rules['roundPattern'];
-  /** Was `jokerTurnUp`, renamed so that the old default is not carried over from storage. */
-  turnedJoker: Rules['jokerTurnUp'];
-  scoring: Scoring;
+  rules: Rules;
 }
 
 export const SPEEDS: Record<Settings['speed'], number> = { relaxed: 0.75, normal: 1.05, fast: 1.8 };
@@ -36,17 +32,24 @@ const DEFAULTS: Settings = {
   humans: [true, false, false, false],
   difficulty: 'normal',
   onlineName: '',
-  roundPattern: 'up',
-  turnedJoker: 'burn',
-  scoring: HOUSE_SCORING,
+  rules: DEFAULT_RULES,
 };
 
 const KEY = 'oh-hell.settings';
 
+/** Rules used to be stored one by one. */
+interface Earlier {
+  roundPattern?: Rules['roundPattern'];
+  turnedJoker?: Rules['jokerTurnUp'];
+  scoring?: Partial<Rules>;
+}
+
 export function loadSettings(): Settings {
   try {
-    const s = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) };
-    return { ...s, scoring: cleanScoring(s.scoring) ?? HOUSE_SCORING };
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings> & Earlier;
+    const { roundPattern = 'up', turnedJoker = 'burn', scoring, ...rest } = stored;
+    const rules = cleanRules({ ...DEFAULT_RULES, roundPattern, jokerTurnUp: turnedJoker, ...scoring, ...stored.rules }) ?? DEFAULT_RULES;
+    return { ...DEFAULTS, ...rest, rules };
   } catch {
     return { ...DEFAULTS };
   }

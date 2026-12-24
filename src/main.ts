@@ -3,7 +3,6 @@ import '@fontsource-variable/jost';
 import './ui/style.css';
 import { Sound } from './audio/sound';
 import { Director } from './director';
-import { DEFAULT_RULES, type Rules } from './engine/rules';
 import type { GameHost } from './host/host';
 import { clearSavedGame, loadSavedGame, LocalHost } from './host/localHost';
 import { loadTicket, Session, type Ending, type NetHost } from './net/session';
@@ -41,9 +40,6 @@ async function boot(): Promise<void> {
   const offline = h('div', { class: 'offline-note', role: 'status', hidden: true });
   let players = settings.players as number;
 
-  /** The rules for the next game started here. */
-  const rulesNow = (): Rules => ({ ...DEFAULT_RULES, ...settings.scoring, roundPattern: settings.roundPattern, jokerTurnUp: settings.turnedJoker });
-
   const hud = new Hud(ui, {
     scores: () => {
       const view = director?.view;
@@ -52,7 +48,7 @@ async function boot(): Promise<void> {
     menu: () => {
       if (sheets.open) return;
       sheets.menu(session !== null, {
-        rules: () => void sheets.rules(director?.view?.rules ?? rulesNow()),
+        rules: () => void sheets.rules(director?.view?.rules ?? settings.rules),
         settings: () => void openSettings(),
         quit: () => {
           leave();
@@ -133,7 +129,7 @@ async function boot(): Promise<void> {
         kind: settings.humans[i] ? 'human' : 'ai',
         difficulty: settings.difficulty,
       })),
-      rulesNow(),
+      settings.rules,
       query.has('seed') ? Number(query.get('seed')) : undefined,
     );
   };
@@ -210,7 +206,7 @@ async function boot(): Promise<void> {
       open: () => goOnline({
         t: 'create',
         name: settings.onlineName,
-        options: { players: settings.players, difficulty: settings.difficulty, roundPattern: settings.roundPattern, jokerTurnUp: settings.turnedJoker, scoring: settings.scoring },
+        options: { players: settings.players, difficulty: settings.difficulty, rules: settings.rules },
       }),
       back: title,
     });
@@ -229,7 +225,7 @@ async function boot(): Promise<void> {
       resume: saved && (() => begin(LocalHost.resume(saved))),
       online: openTable,
       rejoin: ticket && (() => goOnline({ t: 'join', ...ticket })),
-      rules: () => void sheets.rules(rulesNow()).then(title),
+      rules: () => void sheets.rules(settings.rules).then(title),
       settings: () => void openSettings().then(title),
     });
   };

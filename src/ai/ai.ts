@@ -1,7 +1,7 @@
-import { DECK_SIZE, isJoker, rankOf, suitOf, type Card, type Suit } from '../engine/cards';
+import { fullDeck, isJoker, rankOf, suitOf, type Card, type Suit } from '../engine/cards';
 import type { Action, PlayerView } from '../engine/game';
 import type { Rng } from '../engine/rng';
-import { beats, forbiddenBid, type Play } from '../engine/rules';
+import { beats, forbiddenBid, ledSuit, type Play, type Rules } from '../engine/rules';
 import { scoreRound } from '../engine/scoring';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -92,7 +92,7 @@ function chooseCard(view: PlayerView, difficulty: Difficulty, rng: Rng): Card {
   if (samples === 0) {
     if (rng.next() < 0.12) return legal[rng.int(legal.length)]!;
     const need = bids[view.seat]! - view.tricksWon[view.seat]!;
-    return quickPick(legal, view.trick, view.trump, need, view.players);
+    return quickPick(legal, view.trick, view.trump, need, view.players, view.rules);
   }
   const totals = legal.map(() => 0);
   for (let s = 0; s < samples; s++) {
@@ -108,7 +108,7 @@ function strength(c: Card, trump: Suit | null): number {
 }
 
 /** The policy every seat follows inside a simulated deal. */
-function quickPick(legal: readonly Card[], trick: readonly Play[], trump: Suit | null, need: number, players: number): Card {
+function quickPick(legal: readonly Card[], trick: readonly Play[], trump: Suit | null, need: number, players: number, rules: Rules): Card {
   let low = legal[0]!;
   let high = legal[0]!;
   for (const c of legal) {
@@ -119,7 +119,7 @@ function quickPick(legal: readonly Card[], trick: readonly Play[], trump: Suit |
   if (trick.length === 0) return need > 0 ? high : low;
 
   let best = trick[0]!.card;
-  for (let i = 1; i < trick.length; i++) if (beats(trick[i]!.card, best, trump)) best = trick[i]!.card;
+  for (let i = 1; i < trick.length; i++) if (beats(trick[i]!.card, best, trump, rules)) best = trick[i]!.card;
 
   let lowWin = -1;
   let highWin = -1;
@@ -127,7 +127,7 @@ function quickPick(legal: readonly Card[], trick: readonly Play[], trump: Suit |
   let highLoss = -1;
   for (const c of legal) {
     const s = strength(c, trump);
-    if (beats(c, best, trump)) {
+    if (beats(c, best, trump, rules)) {
       if (lowWin < 0 || s < strength(lowWin, trump)) lowWin = c;
       if (highWin < 0 || s > strength(highWin, trump)) highWin = c;
     } else {
@@ -162,14 +162,14 @@ function rollout(view: PlayerView, dealt: Card[][], bids: number[], first: Card 
       card = forced;
       forced = null;
     } else {
-      card = quickPick(quickLegal(hand, trick, trump), trick, trump, bids[turn]! - won[turn]!, players);
+      card = quickPick(quickLegal(hand, trick, trump, rules), trick, trump, bids[turn]! - won[turn]!, players, rules);
     }
     hand.splice(hand.indexOf(card), 1);
     left--;
     trick.push({ seat: turn, card });
     if (trick.length === players) {
       let best = trick[0]!;
-      for (let i = 1; i < players; i++) if (beats(trick[i]!.card, best.card, trump)) best = trick[i]!;
+      for (let i = 1; i < players; i++) if (beats(trick[i]!.card, best.card, trump, rules)) best = trick[i]!;
       won[best.seat]!++;
       turn = best.seat;
       trick = [];
@@ -181,10 +181,8 @@ function rollout(view: PlayerView, dealt: Card[][], bids: number[], first: Card 
   return scoreRound(rules, bids[me]!, won[me]!) - (0.3 * rivals) / (players - 1);
 }
 
-function quickLegal(hand: Card[], trick: Play[], trump: Suit | null): Card[] {
-  if (trick.length === 0) return hand;
-  const lead = trick[0]!.card;
-  const led = isJoker(lead) ? trump : suitOf(lead);
+function quickLegal(hand: Card[], trick: Play[], trump: Suit | null, rules: Rules): Card[] {
+  const led = ledSuit(trick, trump, rules);
   if (led === null) return hand;
   let follows = false;
   for (const c of hand) if (!isJoker(c) && suitOf(c) === led) follows = true;
@@ -197,9 +195,7 @@ function quickLegal(hand: Card[], trick: Play[], trump: Suit | null): Card[] {
 function knownVoids(view: PlayerView): boolean[][] {
   const voids = Array.from({ length: view.players }, () => [false, false, false, false]);
   for (const trick of [...view.history, view.trick]) {
-    const lead = trick[0];
-    if (!lead) continue;
-    const led = isJoker(lead.card) ? view.trump : suitOf(lead.card);
+    const led = ledSuit(trick, view.trump, view.rules);
     if (led === null) continue;
     for (const p of trick) if (!isJoker(p.card) && suitOf(p.card) !== led) voids[p.seat]![led] = true;
   }
@@ -207,14 +203,14 @@ function knownVoids(view: PlayerView): boolean[][] {
 }
 
 export function sampleHands(view: PlayerView, rng: Rng): Card[][] {
-  const seen = new Uint8Array(DECK_SIZE);
+  const deck = fullDeck(view.rules.jokers);
+  const seen = new Uint8Array(deck.length);
   seen[view.turnUp] = 1;
   for (const c of view.burned) seen[c] = 1;
   for (const c of view.hand) seen[c] = 1;
   for (const t of view.history) for (const p of t) seen[p.card] = 1;
   for (const p of view.trick) seen[p.card] = 1;
-  const unseen: Card[] = [];
-  for (let c = 0; c < DECK_SIZE; c++) if (!seen[c]) unseen.push(c);
+  const unseen = deck.filter((c) => !seen[c]);
 
   const voids = knownVoids(view);
   const freedom = (seat: number) => voids[seat]!.filter((v) => !v).length;

@@ -1,5 +1,5 @@
 import { leaders, type RoundResult } from '../engine/game';
-import type { Rules } from '../engine/rules';
+import { DEFAULT_RULES, describeChanges, describeRounds, FEWEST_CARDS, isHouseRules, MOST_CARDS, type Rules } from '../engine/rules';
 import { describeScoring, presetName, scoreRound, SCORING_LIMITS, SCORING_PRESETS, type Scoring } from '../engine/scoring';
 import type { SeatConfig } from '../host/host';
 import { NAME_LENGTH, type RoomInfo } from '../net/protocol';
@@ -148,7 +148,7 @@ export class Sheets {
       heading.textContent = `${room.seats[room.host]!.name || 'Somebody'} invites you to play`;
       seats.replaceChildren(...room.seats.map((seat, i) => seatRow(room, i, null, seat.kind === 'open' ? 'Open seat' : '')));
       const full = room.seats.every((seat) => seat.kind === 'human');
-      scoring.textContent = scoringNote(room);
+      scoring.textContent = rulesNote(room);
       name.hidden = join.hidden = full;
       note.textContent = full ? 'All seats are taken.' : room.playing ? 'The game is on. You take over for one of the AI players.' : '';
     };
@@ -179,7 +179,7 @@ export class Sheets {
     );
     return (room, me) => {
       const host = room.host === me;
-      scoring.textContent = scoringNote(room);
+      scoring.textContent = rulesNote(room);
       seats.replaceChildren(...room.seats.map((seat, i) =>
         seatRow(room, i, me, seat.kind === 'open' ? 'Open seat' : '', host && i !== me && seat.kind === 'human' ? () => on.remove(i) : undefined)));
       const open = room.seats.filter((seat) => seat.kind === 'open').length;
@@ -228,14 +228,25 @@ export class Sheets {
   }
 
   rules(r: Rules): Promise<void> {
+    const plural = (n: number) => (n === 1 ? 'one card' : `${n} cards`);
+    const [low, high] = [plural(r.minCards), plural(r.maxCards)];
+    const rounds = {
+      up: `The first round is ${low} each. Every round adds a card, up to ${r.maxCards}.`,
+      down: `The first round is ${high} each. Every round has a card less, down to ${low}.`,
+      upDown: `The first round is ${low} each. Every round adds a card, up to ${r.maxCards}, and then it goes back down to ${low}.`,
+      downUp: `The first round is ${high} each. Every round has a card less, down to ${low}, and then it goes back up to ${r.maxCards}.`,
+    }[r.roundPattern];
+    const turnedJoker = !r.jokers ? '' : r.jokerTurnUp === 'burn' ? ' If that card is a joker, it is burned and another one is turned up.' : ' If that card is a joker, there is no trump this round.';
     const item = (title: string, text: string) => h('div', { class: 'rule' }, h('h3', {}, title), h('p', {}, text));
     return this.modal('', 'How to play',
       h('div', { class: 'rules' },
         item('The goal', 'Say exactly how many tricks you will take, then take exactly that many.'),
-        item('Rounds', 'The first round is one card each. Every round adds a card, up to ten' + (r.roundPattern === 'upDown' ? ', and then it goes back down to one' : '') + '. After the deal, one more card is turned up: its suit is trump. If that card is a joker, ' + (r.jokerTurnUp === 'burn' ? 'it is burned and another one is turned up.' : 'there is no trump this round.')),
-        item('Bidding', 'The deck always lies to the left of the dealer. The player on that side bids and leads first, and the dealer bids last. The bids may never add up to the number of tricks, so somebody always has to miss.'),
+        item('Rounds', `${rounds} After the deal, one more card is turned up: its suit is trump.${turnedJoker}`),
+        item('Bidding', 'The deck always lies to the left of the dealer. The player on that side bids and leads first, and the dealer bids last.' + (r.screwTheDealer ? ' The bids may never add up to the number of tricks, so somebody always has to miss.' : '')),
         item('Playing', 'Follow the suit that was led if you can. If you can’t, play anything. The highest trump takes the trick, or else the highest card of the led suit.'),
-        item('Jokers', 'The two jokers beat everything, and you may play one at any time, even when you could follow suit. If both land in one trick, the second one wins. A joker that is led counts as trump, so everyone who has trump must play it.'),
+        r.jokers && item('Jokers', 'The two jokers beat everything, and you may play one at any time, even when you could follow suit. '
+          + `If both land in one trick, the ${r.jokerDuel === 'second' ? 'second' : 'first'} one wins. `
+          + (r.jokerLead === 'trump' ? 'A joker that is led counts as trump, so everyone who has trump must play it.' : 'After a joker is led, everyone may play anything.')),
         item('Scoring', describeScoring(r)),
         item('On a touch screen', 'Tap a card to lift it and tap it again to play it, or just flick it up onto the table.'),
       ),
@@ -337,61 +348,122 @@ function skillField(s: Settings, change: () => void): HTMLElement {
     s.difficulty, (v) => { s.difficulty = v; change(); }));
 }
 
-function houseRules(s: Settings, change: () => void): HTMLElement {
-  return h('details', { class: 'house' },
-    h('summary', {}, 'House rules'),
-    field('Rounds', segmented('Rounds', [{ value: 'up' as const, label: '1 to 10' }, { value: 'upDown' as const, label: '1 to 10 to 1' }], s.roundPattern, (v) => { s.roundPattern = v; change(); })),
-    field('Joker turned up', segmented('Joker turned up', [{ value: 'burn' as const, label: 'Burn it' }, { value: 'noTrump' as const, label: 'No trump' }], s.turnedJoker, (v) => { s.turnedJoker = v; change(); })),
-  );
+/** A number between two buttons. Can be typed as well. */
+function stepper(label: string, [min, max]: readonly [number, number], get: () => number, set: (n: number) => void): { row: HTMLElement; update: () => void } {
+  const by = (d: number) => () => set(Math.min(max, Math.max(min, get() + d)));
+  const less = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: less`, onclick: by(-1) }, '−');
+  const more = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: more`, onclick: by(1) }, '+');
+  const update = () => {
+    const value = get();
+    if (document.activeElement !== input || Number(input.value) !== value) input.value = String(value);
+    less.disabled = value === min;
+    more.disabled = value === max;
+  };
+  const input = h('input', {
+    type: 'text', inputmode: 'numeric', maxlength: 3, 'aria-label': label, autocomplete: 'off',
+    onfocus: () => input.select(),
+    // Half typed numbers are left alone. What does not fit is put right on leaving the field.
+    oninput: () => {
+      const n = Number(input.value);
+      if (/^\d+$/.test(input.value) && n >= min && n <= max) set(n);
+    },
+    onblur: update,
+  });
+  return { row: field(label, h('div', { class: 'segmented stepper' }, less, input, more)), update };
 }
 
-const scoringNote = (room: RoomInfo): string => `Scoring: ${describeScoring(room.options.scoring)}`;
+/** Buttons that wrap onto more lines, for choices too long for one row. */
+function chips<T>(label: string, choices: { value: T; label: string }[], value: T | null, onChange: (v: T) => void): HTMLElement {
+  return h('div', { class: 'presets', role: 'group', 'aria-label': label }, ...choices.map((c) =>
+    h('button', { type: 'button', class: 'preset', 'aria-pressed': String(c.value === value), onclick: () => onChange(c.value) }, c.label)));
+}
+
+/** Everything about the rules but the scoring. */
+function houseRules(s: Settings, change: () => void): HTMLElement {
+  const name = h('span', {});
+  const body = h('div', {});
+  const set = (part: Partial<Rules>) => {
+    s.rules = { ...s.rules, ...part };
+    change();
+    refresh();
+  };
+  const most = stepper('Most cards', [FEWEST_CARDS, MOST_CARDS], () => s.rules.maxCards, (maxCards) => set({ maxCards }));
+  const order = h('div', {});
+  const pick = <K extends keyof Rules>(key: K, label: string, choices: { value: Rules[K]; label: string }[]) =>
+    field(label, segmented(label, choices, s.rules[key], (v) => set({ [key]: v } as Partial<Rules>)));
+  const jokers = h('div', {});
+  const reset = h('button', { type: 'button', class: 'link', onclick: () => {
+    const { roundPattern, maxCards, screwTheDealer, jokers, jokerTurnUp, jokerDuel, jokerLead } = DEFAULT_RULES;
+    set({ roundPattern, maxCards, screwTheDealer, jokers, jokerTurnUp, jokerDuel, jokerLead });
+    build();
+  } }, 'Back to our house rules');
+
+  const refresh = () => {
+    const house = isHouseRules(s.rules);
+    name.textContent = `Rules: ${house ? 'Our house' : 'your own'}`;
+    reset.hidden = house;
+    jokers.hidden = !s.rules.jokers;
+    most.update();
+    order.replaceChildren(chips('Cards per round',
+      (['up', 'down', 'upDown', 'downUp'] as const).map((value) => ({ value, label: describeRounds({ ...s.rules, roundPattern: value }) })),
+      s.rules.roundPattern, (roundPattern) => set({ roundPattern })));
+  };
+  const build = () => {
+    jokers.replaceChildren(
+      pick('jokerTurnUp', 'Joker turned up', [{ value: 'burn', label: 'Burn it' }, { value: 'noTrump', label: 'No trump' }]),
+      pick('jokerDuel', 'Two jokers in a trick', [{ value: 'second', label: '2nd wins' }, { value: 'first', label: '1st wins' }]),
+      pick('jokerLead', 'A led joker asks for', [{ value: 'trump', label: 'Trump' }, { value: 'anything', label: 'Anything' }]),
+    );
+    body.replaceChildren(
+      most.row,
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Cards per round')),
+      order,
+      pick('screwTheDealer', 'Bids may match the tricks', [{ value: false, label: 'Yes' }, { value: true, label: 'No' }]),
+      pick('jokers', 'Jokers', [{ value: true, label: 'Two' }, { value: false, label: 'None' }]),
+      jokers,
+      reset,
+    );
+  };
+  build();
+  refresh();
+  return h('details', { class: 'house' }, h('summary', {}, name), body);
+}
+
+/** What guests should know about the game before they sit down. */
+const rulesNote = ({ options: { rules } }: RoomInfo): string =>
+  [`Cards per round: ${describeRounds(rules)}.`, ...describeChanges(rules), describeScoring(rules)].join(' ');
 
 /** Presets for how a round is scored, and every number to change by hand. */
 function scoringRules(s: Settings, change: () => void): HTMLElement {
   const name = h('span', {});
-  const presets = h('div', { class: 'presets', role: 'group', 'aria-label': 'Scoring presets' });
+  const presets = h('div', {});
   const example = h('p', { class: 'note' });
   const numbers: (() => void)[] = [];
   const set = (part: Partial<Scoring>) => {
-    s.scoring = { ...s.scoring, ...part };
+    s.rules = { ...s.rules, ...part };
     change();
     refresh();
   };
 
-  const number = (key: keyof typeof SCORING_LIMITS, label: string, step = 1) => {
-    const max = SCORING_LIMITS[key];
-    const by = (d: number) => () => set({ [key]: Math.min(max, Math.max(0, s.scoring[key] + d)) });
-    const less = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: less`, onclick: by(-step) }, '−');
-    const more = h('button', { type: 'button', class: 'seg', 'aria-label': `${label}: more`, onclick: by(step) }, '+');
-    const input = h('input', {
-      type: 'text', inputmode: 'numeric', maxlength: 3, 'aria-label': label, autocomplete: 'off',
-      onfocus: () => input.select(),
-      // Half typed numbers are left alone. What does not fit is put right on leaving the field.
-      oninput: () => { if (/^\d+$/.test(input.value) && Number(input.value) <= max) set({ [key]: Number(input.value) }); },
-      onblur: () => refresh(),
-    });
-    const row = field(label, h('div', { class: 'segmented stepper' }, less, input, more));
+  const number = (key: keyof typeof SCORING_LIMITS, label: string) => {
+    const { row, update } = stepper(label, [0, SCORING_LIMITS[key]], () => s.rules[key], (n) => set({ [key]: n }));
     numbers.push(() => {
-      const value = s.scoring[key];
-      if (document.activeElement !== input || Number(input.value) !== value) input.value = String(value);
-      less.disabled = value === 0;
-      more.disabled = value === max;
-      if (key === 'freeMisses') row.hidden = s.scoring.penaltyPerExtraMiss === 0;
+      update();
+      if (key === 'freeMisses') row.hidden = s.rules.penaltyPerExtraMiss === 0;
     });
     return row;
   };
   const always = h('div', {});
 
   const refresh = () => {
-    const current = presetName(s.scoring);
+    const current = presetName(s.rules);
     name.textContent = `Scoring: ${current ?? 'your own'}`;
-    presets.replaceChildren(...SCORING_PRESETS.map((p) =>
-      h('button', { type: 'button', class: 'preset', 'aria-pressed': String(p.name === current), onclick: () => set(p.scoring) }, p.name)));
+    presets.replaceChildren(chips('Scoring presets', SCORING_PRESETS.map((p) => ({ value: p.name, label: p.name })), current,
+      (v) => set(SCORING_PRESETS.find((p) => p.name === v)!.scoring)));
     always.replaceChildren(field('Tricks count after a miss', segmented('Tricks count after a miss',
-      [{ value: true, label: 'Yes' }, { value: false, label: 'No' }], s.scoring.tricksAlwaysCount, (v) => set({ tricksAlwaysCount: v }))));
+      [{ value: true, label: 'Yes' }, { value: false, label: 'No' }], s.rules.tricksAlwaysCount, (v) => set({ tricksAlwaysCount: v }))));
     numbers.forEach((update) => update());
-    const worth = [2, 1, 0].map((took) => `take ${took}: ${signed(scoreRound(s.scoring, 2, took))}`);
+    const worth = [2, 1, 0].map((took) => `take ${took}: ${signed(scoreRound(s.rules, 2, took))}`);
     example.textContent = `For a bid of 2, ${worth.join(', ')}.`;
   };
 

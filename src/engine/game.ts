@@ -100,7 +100,7 @@ function deal(state: GameState): Step {
   const { players, rules, dealer } = state;
   const rng = new Rng(state.rng);
   const cards = roundSizes(rules)[state.round]!;
-  const deck = rng.shuffle(fullDeck());
+  const deck = rng.shuffle(fullDeck(rules.jokers));
   const dealt = Array.from({ length: players }, (_, seat) => deck.slice(seat * cards, (seat + 1) * cards));
 
   let at = players * cards;
@@ -166,7 +166,7 @@ function play(state: GameState, seat: number, card: Card): Step {
   if (seat !== state.turn) throw new IllegalAction('Not your turn to play');
   const hand = state.hands[seat]!;
   if (!hand.includes(card)) throw new IllegalAction('That card is not in your hand');
-  if (!legalCards(hand, state.trick, state.trump).includes(card)) throw new IllegalAction('You have to follow suit');
+  if (!legalCards(hand, state.trick, state.trump, state.rules).includes(card)) throw new IllegalAction('You have to follow suit');
 
   const trick = [...state.trick, { seat, card }];
   const events: GameEvent[] = [{ type: 'played', seat, card }];
@@ -178,7 +178,7 @@ function play(state: GameState, seat: number, card: Card): Step {
   };
   if (trick.length < state.players) return { state: next, events };
 
-  const winning = winningIndex(trick, state.trump);
+  const winning = winningIndex(trick, state.trump, state.rules);
   const winner = trick[winning]!.seat;
   events.push({ type: 'trickWon', seat: winner, trick, winning });
   next.trick = [];
@@ -221,7 +221,7 @@ export function viewFor(state: GameState, seat: number): PlayerView {
     seat,
     hand: [...hand],
     handCounts: hands.map((h) => h.length),
-    legal: myTurn && state.phase === 'playing' ? legalCards(hand, state.trick, state.trump) : [],
+    legal: myTurn && state.phase === 'playing' ? legalCards(hand, state.trick, state.trump, state.rules) : [],
     forbiddenBid: myTurn && state.phase === 'bidding' ? forbiddenBid(state.rules, state.cards, state.bids) : null,
     totalRounds: roundSizes(state.rules).length,
   };

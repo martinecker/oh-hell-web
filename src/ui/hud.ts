@@ -121,7 +121,7 @@ export class Hud {
     const tricks = view.cards === 1 ? '1 trick' : `${view.cards} tricks`;
     const settled = made.length === view.players;
     const gap = sum - view.cards;
-    this.bidsNote.textContent = settled ? `${gap > 0 ? `${gap} overbid` : `${-gap} underbid`}` : tricks;
+    this.bidsNote.textContent = settled ? (gap > 0 ? `${gap} overbid` : gap < 0 ? `${-gap} underbid` : 'Bids match') : tricks;
     this.plates.forEach((p, seat) => {
       const bid = view.bids[seat]!;
       const won = view.tricksWon[seat]!;
