@@ -23,6 +23,9 @@ export class Director {
   private revealed: boolean;
   private readonly shared: boolean;
   private unsubscribe: () => void;
+  private unwatch: (() => void) | undefined;
+  /** Rewrites the line that says what everybody is waiting for, while there is one. */
+  private waiting: (() => string) | null = null;
 
   constructor(
     private host: GameHost,
@@ -38,6 +41,10 @@ export class Director {
     this.revealed = !this.shared;
     table.reset(host.seats.length, this.viewer);
     hud.show(host.seats);
+    this.unwatch = host.onSeats?.(() => {
+      hud.setSeats(host.seats);
+      if (this.waiting) hud.say(this.waiting());
+    });
     this.unsubscribe = host.subscribe((u) => {
       this.queue.push(u);
       void this.pump();
@@ -47,6 +54,8 @@ export class Director {
   stop(): void {
     this.stopped = true;
     this.unsubscribe();
+    this.unwatch?.();
+    this.waiting = null;
     this.host.dispose();
     this.table.stopChoosing();
     this.hud.hide();
@@ -64,12 +73,27 @@ export class Director {
     while (this.queue.length && !this.stopped) {
       const { event, views } = this.queue.shift()!;
       const before = this.view;
+      if (this.waiting) this.wait(null);
       this.view = views.get(this.viewer)!;
       await this.present(event, this.view, before);
       if (this.stopped) return;
       if (!this.queue.length) await this.prompt(views);
     }
     this.busy = false;
+  }
+
+  /** Shows `text` until something happens, keeping it right as people come and go. */
+  private wait(text: (() => string) | null): void {
+    this.waiting = text;
+    this.hud.say(text?.() ?? '');
+  }
+
+  /** Online, after the scores: everybody has to be done before the table goes on. */
+  waitForOthers(): void {
+    this.wait(() => {
+      const names = this.host.waitingFor!().filter((s) => s !== this.viewer).map((s) => this.name(s));
+      return names.length ? `Waiting for ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}` : '';
+    });
   }
 
   private name(seat: number): string {
@@ -153,13 +177,19 @@ export class Director {
     }
     if (view.phase === 'roundOver') {
       await this.sheets.roundOver(seats, view.results, view.scores, roundSizes(view.rules)[view.round + 1]!);
-      if (!this.stopped) this.host.submit({ type: 'nextRound' });
+      if (this.stopped) return;
+      this.host.submit({ type: 'nextRound' });
+      if (this.host.waitingFor) this.waitForOthers();
       return;
     }
 
     const seat = view.turn;
     if (!localSeats.includes(seat)) {
-      this.hud.say(`${this.name(seat)} is thinking`);
+      this.wait(() => {
+        const { kind, online } = this.host.seats[seat]!;
+        if (online === false && kind === 'human') return `${this.name(seat)} is offline, the AI plays for them soon`;
+        return online ? `Waiting for ${this.name(seat)}` : `${this.name(seat)} is thinking`;
+      });
       return;
     }
     if (this.shared) await this.handOver(seat, views.get(seat)!);

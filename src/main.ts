@@ -4,14 +4,16 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { Director } from './director';
 import { DEFAULT_RULES } from './engine/rules';
-import type { SeatConfig } from './host/host';
+import type { GameHost } from './host/host';
 import { clearSavedGame, loadSavedGame, LocalHost } from './host/localHost';
+import { loadTicket, Session, type Ending, type NetHost } from './net/session';
 import { createCardArt } from './render/cards3d';
 import { DECKS } from './render/decks';
 import { Room } from './render/room';
 import { guessQuality, Stage } from './render/stage';
 import { TableView } from './render/tableView';
 import { loadSettings, saveSettings, SPEEDS } from './settings';
+import { h } from './ui/dom';
 import { Hud } from './ui/hud';
 import { Sheets } from './ui/sheets';
 
@@ -34,16 +36,19 @@ async function boot(): Promise<void> {
   const ui = $('ui');
   const sheets = new Sheets(ui, (on) => (stage.clock.paused = on));
   let director: Director | null = null;
+  let host: GameHost | null = null;
+  let session: Session | null = null;
+  const offline = h('div', { class: 'offline-note', role: 'status', hidden: true });
   let players = settings.players as number;
 
   const hud = new Hud(ui, {
     scores: () => {
       const view = director?.view;
-      if (view && !sheets.open) void sheets.scores(seats, view.results, view.scores);
+      if (view && !sheets.open) void sheets.scores(host!.seats, view.results, view.scores);
     },
     menu: () => {
       if (sheets.open) return;
-      sheets.menu({
+      sheets.menu(session !== null, {
         rules: () => void sheets.rules(),
         settings: () => void openSettings(),
         quit: () => {
@@ -53,7 +58,7 @@ async function boot(): Promise<void> {
       });
     },
   });
-  let seats: readonly SeatConfig[] = [];
+  ui.append(offline);
 
   const safe = () => {
     const css = getComputedStyle($('safe'));
@@ -79,25 +84,38 @@ async function boot(): Promise<void> {
   const openSettings = () =>
     sheets.settings(settings, `Rendering with ${stage.backend}. Some graphics changes need a reload.`, applySettings);
 
-  const leave = () => {
+  /** Clears the table, but stays in an online room. */
+  const clear = () => {
     director?.stop();
     director = null;
+    host = null;
     sheets.close();
   };
 
-  const begin = (host: LocalHost) => {
-    leave();
-    seats = host.seats;
-    players = seats.length;
-    director = new Director(host, stage, table, hud, sheets, sound, (choice) => {
-      if (choice === 'again') begin(newGame());
+  const leave = () => {
+    session?.leave();
+    session = null;
+    offline.hidden = true;
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    clear();
+  };
+
+  const begin = (next: LocalHost | NetHost) => {
+    clear();
+    host = next;
+    players = next.seats.length;
+    director = new Director(next, stage, table, hud, sheets, sound, (choice) => {
+      if (choice === 'again' && session) {
+        session.ready();
+        director?.waitForOthers();
+      } else if (choice === 'again') begin(newGame());
       else {
         leave();
         title();
       }
     });
     relayout();
-    host.start();
+    next.start();
   };
 
   const newGame = () => {
@@ -117,8 +135,86 @@ async function boot(): Promise<void> {
     );
   };
 
+  // ---------------------------------------------------------- online
+
+  const ENDINGS: Record<Ending, [title: string, text: string]> = {
+    unreachable: ['No game server', 'The game server does not answer. Check your connection and try again.'],
+    gone: ['This table is gone', 'The game behind this link has ended or was never there. Ask for a new link.'],
+    full: ['The table is full', 'All seats are taken by now.'],
+    busy: ['Too busy', 'The server has no room for another table right now. Try again later.'],
+    removed: ['You lost your seat', 'Your seat was given up before the cards were dealt. You can use the link again to sit down.'],
+    replaced: ['Playing elsewhere', 'You opened this game in another tab or on another device, so it stopped here.'],
+    bad: ['Something went wrong', 'The server did not understand this page. Reload it and try again.'],
+  };
+
+  const goOnline = (intent: ConstructorParameters<typeof Session>[0]) => {
+    leave();
+    table.reset(settings.players, 0);
+    offline.textContent = 'Connecting';
+    offline.hidden = false;
+    let refresh: ((room: Session['room'] & {}, seat: number | null) => void) | null = null;
+    let shown = '';
+    const mine: Session = new Session(intent, {
+      room: (room, seat) => {
+        // With the code in the address bar, a reload leads back to this table.
+        if (seat !== null) history.replaceState(null, '', `${location.pathname}${location.search}#join=${mine.code}`);
+        const want = seat === null ? 'invited' : room.playing ? 'table' : 'lobby';
+        if (want !== shown) {
+          shown = want;
+          refresh = null;
+          if (want === 'invited') refresh = sheets.invited(settings, { change: () => saveSettings(settings), join: () => mine.join(settings.onlineName), back: () => { leave(); title(); } });
+          if (want === 'lobby') {
+            const update = sheets.lobby(mine.invitation, { start: () => mine.start(), remove: (s) => mine.remove(s), leave: () => { leave(); title(); } });
+            refresh = (r, me) => update(r, me!);
+          }
+        }
+        refresh?.(room, seat);
+      },
+      table: begin,
+      offline: (on) => {
+        offline.textContent = 'Connection lost, trying again';
+        offline.hidden = !on;
+      },
+      ended: (why) => {
+        leave();
+        table.reset(settings.players, 0);
+        void sheets.notice(...ENDINGS[why], 'Title screen').then(title);
+      },
+    });
+    session = mine;
+  };
+
+  /** Follows an invitation in the address bar, if there is one. */
+  const followLink = (): boolean => {
+    const code = /^#join=([\w-]{8,64})$/.exec(location.hash)?.[1];
+    if (!code || code === session?.code) return session !== null;
+    const ticket = loadTicket();
+    goOnline(ticket?.code === code ? { t: 'join', ...ticket } : { t: 'peek', code });
+    return true;
+  };
+  addEventListener('hashchange', followLink);
+
+  const openTable = () =>
+    sheets.openTable(settings, {
+      change: () => {
+        saveSettings(settings);
+        if (settings.players !== players) {
+          players = settings.players;
+          table.reset(players, 0);
+          relayout();
+        }
+      },
+      open: () => goOnline({
+        t: 'create',
+        name: settings.onlineName,
+        options: { players: settings.players, difficulty: settings.difficulty, roundPattern: settings.roundPattern, jokerTurnUp: settings.turnedJoker },
+      }),
+      back: title,
+    });
+
   const title = () => {
     const saved = loadSavedGame();
+    const ticket = loadTicket();
     table.reset(settings.players, 0);
     relayout();
     sheets.title(settings, {
@@ -128,6 +224,8 @@ async function boot(): Promise<void> {
         begin(newGame());
       },
       resume: saved && (() => begin(LocalHost.resume(saved))),
+      online: openTable,
+      rejoin: ticket && (() => goOnline({ t: 'join', ...ticket })),
       rules: () => void sheets.rules().then(title),
       settings: () => void openSettings().then(title),
     });
@@ -139,7 +237,7 @@ async function boot(): Promise<void> {
 
   applySettings();
   relayout();
-  title();
+  if (!followLink()) title();
   table.warmUp();
   stage.start();
   await stage.rendered(4);

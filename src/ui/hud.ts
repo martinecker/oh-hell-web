@@ -5,6 +5,8 @@ import { h } from './dom';
 
 interface Plate {
   root: HTMLElement;
+  letter: HTMLElement;
+  name: HTMLElement;
   score: HTMLElement;
   tally: HTMLElement;
   bubble: HTMLElement;
@@ -40,22 +42,38 @@ export class Hud {
 
   show(seats: readonly SeatConfig[]): void {
     for (const p of this.plates) p.root.remove();
-    this.plates = seats.map((s, i) => {
+    this.plates = seats.map((_, i) => {
       const score = h('span', { class: 'plate-score' }, '0');
+      const letter = h('span', {});
+      const name = h('span', { class: 'plate-name' });
       const tally = h('div', { class: 'plate-tally' });
       const bubble = h('div', { class: 'bubble' });
       const root = h('div', { class: `plate seat-${i}` },
-        h('div', { class: 'avatar', 'aria-hidden': 'true' }, h('span', {}, s.name.trim().charAt(0).toUpperCase() || '?')),
-        h('div', { class: 'plate-text' }, h('span', { class: 'plate-name' }, s.name), score),
+        h('div', { class: 'avatar', 'aria-hidden': 'true' }, letter),
+        h('div', { class: 'plate-text' }, name, score),
         h('span', { class: 'dealer-tag' }, 'Dealer'),
         tally,
         bubble,
       );
       this.root.append(root);
-      return { root, score, tally, bubble };
+      return { root, letter, name, score, tally, bubble };
     });
+    this.setSeats(seats);
     this.root.hidden = false;
     this.placed = false;
+  }
+
+  /** Online, names change when a guest takes over from the AI, and people drop out and return. */
+  setSeats(seats: readonly SeatConfig[]): void {
+    this.plates.forEach((p, i) => {
+      const { name, kind, online } = seats[i]!;
+      p.letter.textContent = name.trim().charAt(0).toUpperCase() || '?';
+      p.name.textContent = name;
+      const away = kind === 'human' && online === false;
+      p.root.classList.toggle('away', away);
+      p.root.title = away ? `${name} is offline` : '';
+    });
+    if (this.placed) this.placePlates();
   }
 
   hide(): void {

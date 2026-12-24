@@ -148,6 +148,8 @@ button:disabled { cursor: not-allowed; }
 .still .plate { transition: none; }
 .plate.me { top: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); }
 .plate.turn { border-color: var(--gold-bright); box-shadow: 0 0 0 1px var(--gold-bright), 0 0 26px rgb(255 180 74 / 0.5); }
+.plate.away .avatar { filter: grayscale(1); opacity: 0.6; }
+.plate.away .plate-name { color: var(--muted); }
 .plate-text { display: flex; flex-direction: column; line-height: 1.15; }
 .plate-name { font-weight: 600; max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; }
 .plate-score { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -283,6 +285,39 @@ button:disabled { cursor: not-allowed; }
   background: rgb(0 0 0 / 0.35);
   border: 1px solid var(--line);
   border-radius: 4px;
+}
+.name-field { margin: 0.8rem 0 0.4rem; }
+.name-input, .invite-link {
+  width: 100%;
+  height: 46px;
+  padding: 0 0.8rem;
+  font: 500 1rem var(--body);
+  color: var(--ivory);
+  background: rgb(0 0 0 / 0.35);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  text-overflow: ellipsis;
+}
+.name-input::placeholder { color: var(--muted); }
+.invite-link { margin-top: 0.6rem; }
+.row.tight { margin: 0.6rem 0 0.9rem; }
+.seat-row .seat-name { flex: 1; min-width: 0; min-height: 42px; display: flex; align-items: center; font-weight: 600; }
+.seat-row.open .seat-name { color: var(--muted); font-weight: 400; }
+.seat-row.open .avatar { opacity: 0.45; border-style: dashed; }
+.seat-what { color: var(--muted); font-size: 0.93rem; }
+.seat-row .link { padding: 0.5rem 0.2rem; font-size: 0.93rem; }
+.curtain p.notice { margin: 0.6rem 0 1.2rem; }
+
+.offline-note {
+  position: absolute;
+  z-index: 1; /* also over the menus */
+  inset: calc(58px + env(safe-area-inset-top)) auto auto 50%;
+  transform: translateX(-50%);
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--red);
+  border-radius: 999px;
+  background: rgb(20 9 11 / 0.95);
+  white-space: nowrap;
 }
 .house { margin: 0.2rem 0 0.7rem; }
 .house summary { padding: 0.5rem 0; color: var(--gold-bright); cursor: pointer; }

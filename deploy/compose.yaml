@@ -1,0 +1,37 @@
+# Oh Hell, reachable from the internet through Tailscale Funnel.
+# Neither container uses the host's network, files or ports.
+name: oh-hell
+
+services:
+  game:
+    build: ..
+    # Shares the tunnel's network, which is how the tunnel finds it on 127.0.0.1.
+    network_mode: service:tunnel
+    depends_on: [tunnel]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 64
+    volumes:
+      - games:/data
+
+  tunnel:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    # The first part of the address: https://ohhell.<your tailnet>.ts.net
+    hostname: ohhell
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/funnel.json
+      TS_USERSPACE: "true"
+    volumes:
+      - tunnel:/var/lib/tailscale
+      - ./tailscale:/config:ro
+
+volumes:
+  games:
+  tunnel:

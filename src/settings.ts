@@ -14,6 +14,8 @@ export interface Settings {
   names: string[];
   humans: boolean[];
   difficulty: Difficulty;
+  /** The name others see at an online table. */
+  onlineName: string;
   roundPattern: Rules['roundPattern'];
   /** Was `jokerTurnUp`, renamed so that the old default is not carried over from storage. */
   turnedJoker: Rules['jokerTurnUp'];
@@ -31,6 +33,7 @@ const DEFAULTS: Settings = {
   names: ['You', 'Lilith', 'Mephisto', 'Azazel'],
   humans: [true, false, false, false],
   difficulty: 'normal',
+  onlineName: '',
   roundPattern: 'up',
   turnedJoker: 'burn',
 };

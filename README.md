@@ -1,6 +1,6 @@
 # Oh Hell
 
-The trick-taking card game (also known as Up and Down the River, or something close to Wizard) in the browser, in 3D. For 3 or 4 players: alone against the AI, or pass and play on one device with AI filling the empty seats.
+The trick-taking card game (also known as Up and Down the River, or something close to Wizard) in the browser, in 3D. For 3 or 4 players: alone against the AI, pass and play on one device, or online with an invitation link. The AI fills the empty seats.
 
 Rendered with three.js on WebGPU, falling back to WebGL 2 where WebGPU is missing. Card art, table, room and sounds are all generated in code, so there are no asset files apart from the fonts. Nine card decks come with it: Infernal Deco, Belle Époque, Brass & Steam, Neon Orbit, Celestial, Edo Woodblock, Country Store, Twin Suns and Aviary.
 
@@ -9,14 +9,29 @@ Rendered with three.js on WebGPU, falling back to WebGL 2 where WebGPU is missin
     npm install
     npm run dev        # development server, also reachable from a phone on the same network
     npm run build      # type check and build into dist/
-    npm run preview    # serve the build
+    npm start          # serve the build, online tables included
+    npm run preview    # serve the build without online tables
 
 WebGPU only works on secure pages: `localhost` or HTTPS. A phone opening the plain `http://` network address gets the WebGL 2 fallback.
+
+## Playing online
+
+"Play online" on the title screen opens a table and gives a link to send around. Whoever has the link can sit down, without an account. The server deals, checks every move and plays the AI seats, and each browser only ever gets its own cards.
+
+- A dropped connection is restored by itself. After 25 seconds the AI covers for the missing player until they are back.
+- Leaving during a game keeps the seat. The title screen offers the way back.
+- Late guests can take over from an AI player.
+- The next round is dealt once everybody connected is done with the scores.
+
+Both `npm run dev` and `npm start` include the server. Opened as `localhost`, it puts this computer's network address into invitations, so they work for devices in the same network. `npm start` reads `PORT` (8080), `PUBLIC_URL` (address for invitations) and `DATA_DIR` (where running games survive a restart).
+
+To put it on the internet, see [deploy/README.md](deploy/README.md).
 
 ## Checking it
 
     npm test           # rules, full simulated games, AI
     npm run e2e        # plays whole games in Edge through real clicks and taps; needs a running server
+    npm run e2e:online # two browsers play each other through an invitation; needs a running server
 
 `e2e` takes setups as arguments (`desktop`, `phone`, `landscape`, `passplay`) and reads `URL`, `CHANNEL`, `ROUNDS`, `SPEED`, `SHOTS` and `QUERY` from the environment. It leaves screenshots in `shots/`.
 
@@ -45,7 +60,9 @@ The house rules left these open, so they are choices. All of them live in `src/e
 
 - `src/engine`: the rules as pure functions over plain JSON state. `viewFor` gives what one seat may know.
 - `src/ai`: decides from such a view only, by sampling the unseen cards. Runs in a worker.
-- `src/host`: `GameHost` is the seam for online play. `LocalHost` runs the engine in the tab; a network host would deliver the same updates from a server.
+- `src/host`: `GameHost` is the seam for online play. `LocalHost` runs the engine in the tab, `NetHost` in `src/net` delivers the same updates from the game server.
+- `src/net`: the messages between browser and server, and the browser's side of the connection.
+- `src/server`: the game server. `rooms.ts` holds the tables and knows nothing about sockets, `online.ts` connects them, `files.ts` hands out the built game.
 - `src/director.ts`: shows a host's updates one by one and asks for input.
 - `src/render`: the table, cards, camera and post-processing.
 - `src/render/decks`: one file per card style. A new deck needs a `face`, a `back`, a font and its lists of metallic and glowing colours, plus a line in `index.ts`. With a `cut` its cards bulge like a barrel.

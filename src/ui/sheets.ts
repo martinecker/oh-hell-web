@@ -1,5 +1,6 @@
 import { leaders, type RoundResult } from '../engine/game';
 import type { SeatConfig } from '../host/host';
+import { NAME_LENGTH, type RoomInfo } from '../net/protocol';
 import type { Settings } from '../settings';
 import { field, h, segmented } from './dom';
 import { deckPicker } from './deckPicker';
@@ -57,11 +58,9 @@ export class Sheets {
 
   // ------------------------------------------------------------ title
 
-  title(s: Settings, on: { change: () => void; start: () => void; resume: (() => void) | null; rules: () => void; settings: () => void }): void {
+  title(s: Settings, on: { change: () => void; start: () => void; resume: (() => void) | null; rules: () => void; settings: () => void; online: () => void; rejoin: (() => void) | null }): void {
     const seats = h('div', { class: 'seats' });
-    const skill = field('AI skill', segmented('AI skill',
-      [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }] as const satisfies { value: Settings['difficulty']; label: string }[],
-      s.difficulty, (v) => { s.difficulty = v; on.change(); }));
+    const skill = skillField(s, on.change);
     const drawSeats = () => {
       seats.replaceChildren(
         ...Array.from({ length: s.players }, (_, i) =>
@@ -94,6 +93,7 @@ export class Sheets {
 
     this.show('title-sheet', 'Oh Hell',
       h('div', { class: 'logo' }, h('span', { class: 'logo-horns', 'aria-hidden': 'true' }), h('h1', {}, 'Oh Hell')),
+      on.rejoin && h('button', { type: 'button', class: 'primary resume', onclick: on.rejoin }, 'Return to your online game'),
       on.resume && h('button', { type: 'button', class: 'primary resume', onclick: on.resume }, 'Continue your game'),
       field('Players', segmented('Players', [{ value: 3 as const, label: '3' }, { value: 4 as const, label: '4' }], s.players, (v) => {
         s.players = v;
@@ -103,13 +103,9 @@ export class Sheets {
       })),
       seats,
       skill,
-      h('details', { class: 'house' },
-        h('summary', {}, 'House rules'),
-        field('Rounds', segmented('Rounds', [{ value: 'up' as const, label: '1 to 10' }, { value: 'upDown' as const, label: '1 to 10 to 1' }], s.roundPattern, (v) => { s.roundPattern = v; on.change(); })),
-        field('Joker turned up', segmented('Joker turned up', [{ value: 'burn' as const, label: 'Burn it' }, { value: 'noTrump' as const, label: 'No trump' }], s.turnedJoker, (v) => { s.turnedJoker = v; on.change(); })),
-      ),
+      houseRules(s, on.change),
       note,
-      start,
+      h('div', { class: 'stack' }, start, h('button', { type: 'button', class: 'secondary', onclick: on.online }, 'Play online')),
       h('div', { class: 'links' },
         h('button', { type: 'button', class: 'link', onclick: on.rules }, 'How to play'),
         h('button', { type: 'button', class: 'link', onclick: on.settings }, 'Decks and settings'),
@@ -117,16 +113,95 @@ export class Sheets {
     );
   }
 
+  // ------------------------------------------------------------ online
+
+  /** Opening a table for others to join. */
+  openTable(s: Settings, on: { change: () => void; open: () => void; back: () => void }): void {
+    const open = h('button', { type: 'button', class: 'primary', onclick: on.open }, 'Get the link');
+    const name = nameField(s, on.change, open);
+    this.show('title-sheet', 'Play online',
+      h('h2', {}, 'Play online'),
+      h('p', { class: 'note' }, 'You get a link to send to the others. They open it, type a name and sit down. The AI fills the empty seats.'),
+      name,
+      field('Players', segmented('Players', [{ value: 3 as const, label: '3' }, { value: 4 as const, label: '4' }], s.players, (v) => { s.players = v; on.change(); })),
+      skillField(s, on.change),
+      houseRules(s, on.change),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.back }, 'Back'), open),
+    );
+  }
+
+  /** What somebody sees who opened an invitation. Returns a function that keeps it up to date. */
+  invited(s: Settings, on: { change: () => void; join: () => void; back: () => void }): (room: RoomInfo) => void {
+    const join = h('button', { type: 'button', class: 'primary', onclick: on.join }, 'Take a seat');
+    const name = nameField(s, on.change, join);
+    const heading = h('h2', {});
+    const seats = h('div', { class: 'seats' });
+    const note = h('p', { class: 'note' });
+    this.show('title-sheet', 'Invitation', heading, seats, name, note,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.back }, 'No, thanks'), join));
+    return (room) => {
+      heading.textContent = `${room.seats[room.host]!.name || 'Somebody'} invites you to play`;
+      seats.replaceChildren(...room.seats.map((seat, i) => seatRow(room, i, null, seat.kind === 'open' ? 'Open seat' : '')));
+      const full = room.seats.every((seat) => seat.kind === 'human');
+      name.hidden = join.hidden = full;
+      note.textContent = full ? 'All seats are taken.' : room.playing ? 'The game is on. You take over for one of the AI players.' : '';
+    };
+  }
+
+  /** The table before the first deal. Returns a function that keeps it up to date. */
+  lobby(link: string, on: { start: () => void; remove: (seat: number) => void; leave: () => void }): (room: RoomInfo, me: number) => void {
+    const seats = h('div', { class: 'seats' });
+    const note = h('p', { class: 'note' });
+    const start = h('button', { type: 'button', class: 'primary', onclick: on.start }, 'Deal the cards');
+    const address = h('input', { type: 'text', class: 'invite-link', readonly: true, value: link, 'aria-label': 'Invitation link', onclick: () => address.select() });
+    const copy = h('button', { type: 'button', class: 'secondary', onclick: async () => {
+      copy.textContent = (await copyText(address)) ? 'Copied' : 'Select and copy it above';
+      setTimeout(() => (copy.textContent = 'Copy link'), 2500);
+    } }, 'Copy link');
+    const share = 'share' in navigator && matchMedia('(pointer: coarse)').matches
+      && h('button', { type: 'button', class: 'secondary', onclick: () => void navigator.share({ title: 'Oh Hell', url: link }).catch(() => {}) }, 'Send link');
+    this.show('title-sheet', 'Your table',
+      h('h2', {}, 'Your table'),
+      h('p', { class: 'note' }, 'Send this link to the people you want to play with:'),
+      address,
+      h('div', { class: 'row tight' }, copy, share),
+      seats,
+      note,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'secondary', onclick: on.leave }, 'Leave'), start),
+    );
+    return (room, me) => {
+      const host = room.host === me;
+      seats.replaceChildren(...room.seats.map((seat, i) =>
+        seatRow(room, i, me, seat.kind === 'open' ? 'Open seat' : '', host && i !== me && seat.kind === 'human' ? () => on.remove(i) : undefined)));
+      const open = room.seats.filter((seat) => seat.kind === 'open').length;
+      start.hidden = !host;
+      note.textContent = !host ? `Waiting for ${room.seats[room.host]!.name} to deal.`
+        : open ? `${open === 1 ? 'The open seat goes' : 'Open seats go'} to the AI when you deal.` : 'Everybody is here.';
+    };
+  }
+
+  /** Something that has to be read before going on. */
+  notice(title: string, text: string, button: string): Promise<void> {
+    return new Promise((done) => {
+      this.show('curtain', title,
+        h('h2', {}, title),
+        h('p', { class: 'notice' }, text),
+        h('button', { type: 'button', class: 'primary', onclick: () => { this.close(); done(); } }, button));
+    });
+  }
+
   // ------------------------------------------------------------ in game
 
-  menu(on: { rules: () => void; settings: () => void; quit: () => void }): void {
+  menu(online: boolean, on: { rules: () => void; settings: () => void; quit: () => void }): void {
     void this.modal('small', 'Menu',
       h('div', { class: 'stack' },
         h('button', { type: 'button', class: 'secondary', onclick: on.rules }, 'How to play'),
         h('button', { type: 'button', class: 'secondary', onclick: on.settings }, 'Decks and settings'),
         h('button', { type: 'button', class: 'secondary', onclick: on.quit }, 'Leave the table'),
       ),
-      h('p', { class: 'note' }, 'Your game is saved. You can continue it from the title screen.'),
+      h('p', { class: 'note' }, online
+        ? 'If you leave, the AI plays for you. Your seat stays yours, and you can return to it from the title screen.'
+        : 'Your game is saved. You can continue it from the title screen.'),
     );
   }
 
@@ -213,6 +288,52 @@ export class Sheets {
       );
     });
   }
+}
+
+function nameField(s: Settings, change: () => void, go: HTMLButtonElement): HTMLElement {
+  const input = h('input', {
+    type: 'text', class: 'name-input', maxlength: NAME_LENGTH, value: s.onlineName, 'aria-label': 'Your name', placeholder: 'Your name', autocomplete: 'nickname', spellcheck: 'false',
+    oninput: () => { s.onlineName = input.value; go.disabled = !input.value.trim(); change(); },
+    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !go.disabled) go.click(); },
+  });
+  go.disabled = !s.onlineName.trim();
+  return h('div', { class: 'name-field' }, input);
+}
+
+function seatRow(room: RoomInfo, i: number, me: number | null, empty: string, remove?: () => void): HTMLElement {
+  const { name, kind, online } = room.seats[i]!;
+  const what = kind === 'ai' ? 'AI' : kind === 'human' && !online ? 'Offline' : i === me ? 'You' : '';
+  return h('div', { class: `seat-row ${kind}` },
+    h('div', { class: `avatar seat-${i}`, 'aria-hidden': 'true' }, h('span', {}, kind === 'open' ? '' : name.charAt(0).toUpperCase())),
+    h('span', { class: 'seat-name' }, empty || name),
+    what && h('span', { class: 'seat-what' }, what),
+    remove && h('button', { type: 'button', class: 'link', 'aria-label': `Remove ${name}`, onclick: remove }, 'Remove'),
+  );
+}
+
+/** Plain http pages, such as a game on the home network, have no clipboard interface. */
+async function copyText(from: HTMLInputElement): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(from.value);
+    return true;
+  } catch {
+    from.select();
+    return document.execCommand('copy');
+  }
+}
+
+function skillField(s: Settings, change: () => void): HTMLElement {
+  return field('AI skill', segmented('AI skill',
+    [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }] as const satisfies { value: Settings['difficulty']; label: string }[],
+    s.difficulty, (v) => { s.difficulty = v; change(); }));
+}
+
+function houseRules(s: Settings, change: () => void): HTMLElement {
+  return h('details', { class: 'house' },
+    h('summary', {}, 'House rules'),
+    field('Rounds', segmented('Rounds', [{ value: 'up' as const, label: '1 to 10' }, { value: 'upDown' as const, label: '1 to 10 to 1' }], s.roundPattern, (v) => { s.roundPattern = v; change(); })),
+    field('Joker turned up', segmented('Joker turned up', [{ value: 'burn' as const, label: 'Burn it' }, { value: 'noTrump' as const, label: 'No trump' }], s.turnedJoker, (v) => { s.turnedJoker = v; change(); })),
+  );
 }
 
 function scoreTable(seats: readonly SeatConfig[], results: readonly RoundResult[], scores: readonly number[]): HTMLElement {
