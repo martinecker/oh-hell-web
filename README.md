@@ -4,6 +4,17 @@ The trick-taking card game (also known as Up and Down the River, or something cl
 
 Rendered with three.js on WebGPU, falling back to WebGL 2 where WebGPU is missing. Card art, table, room and sounds are all generated in code, so there are no asset files apart from the fonts. Nine card decks come with it: Infernal Deco, Belle Époque, Brass & Steam, Neon Orbit, Celestial, Edo Woodblock, Country Store, Twin Suns and Aviary.
 
+![The table on a desktop screen](shots/desktop-play.png)
+
+| Bidding on a phone | Playing on a phone | Setting the rules |
+| --- | --- | --- |
+| <img src="shots/phone-bidding.png" width="250" alt="Bid panel on a phone, with the other bids and the trump suit"> | <img src="shots/phone-play.png" width="250" alt="A trick on a phone, zoomed in on the played cards"> | <img src="shots/phone-rules.png" width="250" alt="Rule settings on the title screen"> |
+
+The nine decks:
+
+![Infernal Deco, Belle Époque, Brass & Steam, Neon Orbit, Celestial and Edo Woodblock](shots/decks-1.png)
+![Country Store, Twin Suns and Aviary](shots/decks-2.png)
+
 ## Running it
 
     npm install
@@ -33,7 +44,7 @@ To put it on the internet, see [deploy/README.md](deploy/README.md).
     npm run e2e        # plays whole games in Edge through real clicks and taps; needs a running server
     npm run e2e:online # two browsers play each other through an invitation; needs a running server
 
-`e2e` takes setups as arguments (`desktop`, `phone`, `landscape`, `passplay`) and reads `URL`, `CHANNEL`, `ROUNDS`, `SPEED`, `SHOTS` and `QUERY` from the environment. It leaves screenshots in `shots/`.
+`e2e` takes setups as arguments (`desktop`, `phone`, `landscape`, `passplay`) and reads `URL`, `CHANNEL`, `ROUNDS`, `SPEED`, `SHOTS` and `QUERY` from the environment. Both leave screenshots in `shots/runs/`, which git ignores. The pictures in `shots/` itself are picked by hand.
 
 Query parameters: `?webgl` forces the fallback renderer, `?seed=1` fixes the deal, `?speed=5` speeds the game up, `?debug` exposes `window.ohHell`.
 

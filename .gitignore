@@ -2,7 +2,7 @@ node_modules
 dist
 *.local
 .DS_Store
-shots
+shots/runs
 dist-server
 .env
 *.tar.gz

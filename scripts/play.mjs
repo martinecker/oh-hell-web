@@ -4,7 +4,7 @@
  *   node scripts/play.mjs [desktop|phone|landscape|passplay ...]
  *
  * Needs a server (URL=http://localhost:5173 by default) and Edge or Chrome
- * (CHANNEL=msedge|chrome). Screenshots go to ./shots. Extra query parameters
+ * (CHANNEL=msedge|chrome). Screenshots go to ./shots/runs. Extra query parameters
  * can be given in QUERY, e.g. QUERY=webgl for the fallback renderer.
  */
 import { mkdirSync } from 'node:fs';
@@ -20,7 +20,7 @@ const setups = {
   passplay: { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true },
 };
 const wanted = process.argv.slice(2);
-mkdirSync('shots', { recursive: true });
+mkdirSync('shots/runs', { recursive: true });
 
 const browser = await chromium.launch({
   channel: process.env.CHANNEL ?? 'msedge',
@@ -37,7 +37,7 @@ for (const name of wanted.length ? wanted : Object.keys(setups)) {
     await play(page, name);
   } catch (e) {
     problems.push(e.message);
-    await page.screenshot({ path: `shots/${name}-failed.png` });
+    await page.screenshot({ path: `shots/runs/${name}-failed.png` });
   }
   console.log(problems.length ? `✗ ${name}\n  ${problems.join('\n  ')}` : `✓ ${name}`);
   failed ||= problems.length > 0;
@@ -53,7 +53,7 @@ async function play(page, name) {
   await page.waitForSelector('body.ready', { timeout: 60_000 });
   console.log(`${name}: ${await page.evaluate(() => window.ohHell.stage.backend)}`);
   await page.waitForTimeout(1300);
-  await page.screenshot({ path: `shots/${name}-title.png` });
+  await page.screenshot({ path: `shots/runs/${name}-title.png` });
   if (name === 'passplay') {
     await page.getByRole('button', { name: '3', exact: true }).click();
     await page.getByRole('group', { name: 'Player 2 is' }).getByText('Human').click();
@@ -65,7 +65,7 @@ async function play(page, name) {
     if (taken.has(key)) return;
     taken.add(key);
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `shots/${name}-${key}.png` });
+    await page.screenshot({ path: `shots/runs/${name}-${key}.png` });
   };
   let idle = 0;
   for (;;) {

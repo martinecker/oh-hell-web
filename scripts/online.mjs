@@ -12,7 +12,7 @@ import { chromium } from 'playwright-core';
 const url = (process.env.URL ?? 'http://localhost:5173').replace(/\/$/, '');
 const until = Number(process.env.ROUNDS ?? 10);
 const query = `debug&speed=${process.env.SPEED ?? 6}&${process.env.QUERY ?? ''}`;
-mkdirSync('shots', { recursive: true });
+mkdirSync('shots/runs', { recursive: true });
 
 const browser = await chromium.launch({ channel: process.env.CHANNEL ?? 'msedge', args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const problems = [];
@@ -22,7 +22,7 @@ const open = async (name, options) => {
   page.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
   return { name, page, touch: !!options.hasTouch };
 };
-const snap = (p, key) => p.page.screenshot({ path: `shots/online-${p.name}-${key}.png` });
+const snap = (p, key) => p.page.screenshot({ path: `shots/runs/online-${p.name}-${key}.png` });
 const button = (p, name) => p.page.getByRole('button', { name, exact: true });
 const ready = (p) => p.page.waitForSelector('body.ready', { state: 'attached', timeout: 60_000 });
 
